@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.33.0](https://github.com/M1F1/aart-cli/compare/v0.32.3...v0.33.0) (2026-11-30)
+
+
+### Added
+
+* OpenCode 2's uses say which OpenCode version delivered them, sent as harness_version to a telemetry server of contract revision 8 ([e7c1b36](https://github.com/M1F1/aart-cli/commit/e7c1b36c3a707122a7312e9c8551c3656d8d67cc))
+
 ## [0.32.3](https://github.com/M1F1/aart-cli/compare/v0.32.2...v0.32.3) (2026-11-28)
 
 
