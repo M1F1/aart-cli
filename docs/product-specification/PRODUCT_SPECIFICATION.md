@@ -10736,7 +10736,10 @@ The second stage depends on the first: when installation configuration does not 
 stage is `NOT RUN` with the failed prerequisite named. A missing credential or an ordinary input
 or credential still holding `AART_NOT_SET` makes installation configuration `NOT CONFIGURED`,
 with the input-entry recovery named. A provider item existing is insufficient when the provider
-reports that it is a placeholder; the comparison stays inside the provider (§172.3). This is a
+reports that it is a placeholder; the comparison stays inside the provider (§172.3). For an
+artifact that keeps its own sign-in (§219), installation configuration also asks the artifact's own
+`status`: not signed in, or its configuration error, is `NOT CONFIGURED` with the command that signs
+in named; a state nobody could establish is `BLOCKED`. (Amended 2026-12-09 by D-538.) This is a
 verification result, not a refusal to install or launch the artifact (§172.3). Nothing else is verified. AART does not
 claim that a passing protocol stage proves external-service access, authentication or permissions:
 a server that turns an upstream failure into an ordinary successful result passes this stage, and
@@ -13191,3 +13194,71 @@ install, update or repair at User scope, each of the installation's MCP servers 
 is in the first of `opencode.jsonc`, `opencode.json` that exists, and in no other user file; every
 comment and every entry aart-cli does not own is unchanged; an edit that would lose a comment
 changes nothing. An uninstall leaves no list or object it emptied, except one holding a comment.
+
+# 219. An MCP that keeps its own sign-in is driven through its own commands
+
+(Owner request, 2026-12-09, on a brief from m365-mcp: D-537, D-538, D-539, D-540.)
+
+Some MCP servers sign a person in themselves: m365-mcp runs a device-code OAuth and keeps the
+tokens in the login Keychain, refreshing them on its own. That token is no credential input (§172):
+nobody types it at install, it changes on every refresh, and it must never be in the server's
+environment. aart-cli never reads, stores, copies or passes it. What the artifact declares instead
+is how its own sign-in is driven, and aart-cli drives it.
+
+- **Declared.** An `mcp` author manifest with a launch entrypoint may carry one optional block:
+
+  ```yaml
+  account:
+    summary: Microsoft 365 sign-in (device code)
+    commands:
+      status:
+        - status
+        - --json
+      login:
+        - login
+      logout:
+        - logout
+        - --json
+  ```
+
+  Each command is one to eight literal arguments of the artifact's own entrypoint; no input value
+  becomes one, so the command reviewed is the command run. Any other kind, or a missing field, is
+  refused. Without the block nothing in this section applies and nothing else changes.
+- **The contract is exit codes.** `status` exits 0 when signed in, 3 when not, 2 on a
+  configuration error; anything else, a command that cannot start, or one that does not finish in
+  30 seconds, is *unknown*. `login` exits 0 when signed in. `logout` exits 0 when no sign-in is
+  left. These meanings are fixed, not declared. aart-cli reads only the exit code: the output of
+  `status` and `logout` is discarded unread, and `login`'s goes to the person's terminal and is
+  never read, kept, journaled or sent. No account name is shown or recorded.
+- **Run as the harness runs it.** A command runs through the installation's own launcher, with the
+  harness it was registered for, after the launcher is checked against its receipt: the same
+  interpreter, entry file and configuration (a tenant, say) the server starts with. Such a launcher
+  passes every argument after the harness to the entrypoint; launchers of other artifacts are
+  unchanged.
+- **`consume mcp test`.** See §170.2: signed in goes on to the protocol stage; not signed in or a
+  configuration error is `NOT CONFIGURED`, unknown is `BLOCKED`, and the protocol stage is
+  `NOT RUN`. The two stages and the JSON shape are unchanged.
+- **`consume setup`.** For such an installation setup reviews its sign-in state. With `--yes` and a
+  terminal it runs `login` there and asks `status` again; the result is `PASS` when signed in and
+  `NOT CONFIGURED` otherwise, with how `login` ended. Without a terminal it runs nothing and names
+  the exact command for a person to run in one. Signing in needs no setup recipe.
+- **Shown.** `doctor`, `consume status` and `consume inputs list` show each such installation as
+  signed in, not signed in, configuration error or unknown, with the command that fixes the first
+  two. Doctor needs attention for those two, not for unknown.
+- **Uninstall signs out.** Removing such an installation runs its `logout` first, while its
+  launcher is still there, unless another installation of the same artifact stays on this machine
+  and may use the same sign-in; then the sign-in is kept and the review says which installation
+  keeps it. The review lists the sign-out, and its digest covers it; with none, the review and its
+  digest are as before. A failed `logout` does not stop the removal: it is reported with the command
+  that failed and the note that the sign-in may remain where the artifact keeps it.
+- **Not changed.** Credential inputs (§172) and their deletion on uninstall (§208), telemetry, and
+  every artifact that declares no account.
+
+**INV-344 — A sign-in the artifact keeps never passes through aart-cli.** For an artifact that
+declares `account`, no plan, receipt, journal, report, review, telemetry event or output of
+aart-cli holds anything an account command printed; what aart-cli knows of the sign-in is the exit
+code of `status`, `login` or `logout` and its own words for it.
+
+**INV-345 — Only a sign-in nobody else uses is signed out of.** An uninstall runs `logout` for a
+removed installation exactly when no installation of the same artifact remains on the machine,
+before its files are removed; a failed `logout` is reported and does not undo or block the removal.

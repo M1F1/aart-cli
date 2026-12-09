@@ -13511,3 +13511,81 @@ OpenCode delivered a use, safely and failing softly). OpenCode 1.x and 2 both se
   it, and a field that only repeats another is one more for every reader to reconcile.
 - **Out of scope.** OpenCode 1.x's version, Claude Code's version and a launcher's own version.
 
+
+## D-537 — An artifact's own sign-in is declared as three commands with fixed exit codes (§219)
+
+Owner request, 2026-12-09, on the m365-mcp brief (`account` contract in m365-mcp's SPEC.md, "The
+account commands as a contract"). An MCP whose server keeps its own sign-in (device-code OAuth,
+tokens in the Keychain) has no credential input to hold; aart-cli drives the life cycle instead.
+
+- **Shape.** Top-level `account: {summary, commands: {status, login, logout}}`, each command a
+  list of one to eight literal, unpadded, single-line arguments of at most 128 characters. Only
+  `mcp`, and only with `launch.entrypoint`. Kept, normalized, in the `aart-cli.authoring`
+  extension and read back by the same parser; an installed intent this version cannot read
+  declares no account, so the installation behaves as before.
+- **Exit codes are the contract, not declared.** 0 signed in, 3 not signed in, 2 configuration
+  error, anything else unknown; `logout` succeeds only with 0. Rejected: an `exit:` map and a
+  `login_needs_terminal` flag. One contract is one thing to implement and to review; a device-code
+  login always needs a person, so it always needs a terminal.
+- **Exit codes only.** `status --json` output is not parsed even though m365-mcp offers it: it may
+  name a person (personal data) and a careless server's may hold a token. Output of `status` and
+  `logout` goes to `/dev/null`; `login`'s stdout goes to stderr (the person's terminal) with stdin
+  and stderr inherited. No account name is shown.
+- **Through the installed launcher.** Commands run as `[launch.sh, <harness>, *arguments]` after
+  the launcher's SHA-256 is checked against the receipt, with stdin closed, a 30 s limit for
+  `status`/`logout`, in a new session, from the installation root. The launcher carries the same
+  configuration (the tenant) the harness starts the server with, so the sign-in asked about is
+  the one the server uses.
+- **`"$@"` only where declared.** The launcher of an account-declaring artifact always takes the
+  harness as `$1`, shifts it and passes `"$@"` to the entrypoint (`LaunchContract.forwards_arguments`,
+  written to the contract data only when true); its registration always passes the harness. Every
+  other launcher is byte-identical, so no receipt digest changes and nothing is re-planned.
+  Forwarding for every launcher is B-284.
+- **Evidence.** `tests/artifact_account_test.py` (contract table, Hypothesis properties for the
+  unknown codes, logout, argument vectors, round trip of the intent, a forwarding launcher run
+  for real), `tests/artifact_account_e2e_test.py` (`test_the_launcher_a_harness_runs_also_runs_the_account_commands`,
+  `WithoutAnAccountTest`), `tests/fake_account_artifact.py`.
+
+## D-538 — `mcp test` asks the sign-in inside the installation stage
+
+§170.2 amended. The sign-in is checked inside *installation configuration*, after the ordinary
+inputs and before the server is started, so the report keeps its two stages (INV-250) and its JSON
+shape `targets[].stages[].{stage,outcome,reason}`. Not signed in and a configuration error are
+`NOT CONFIGURED` (a person owes a step, and the reason names `aart-cli consume setup <artifact>
+--profile <harness> --scope <scope> [--project <root>] --yes`); the protocol stage is `NOT RUN`
+and the server is never started. Status exit 1 or any other code, or none, is `BLOCKED`: the server
+and the sign-in may both be fine, so it is neither a pass nor a broken server (`FAIL`). Exit codes
+follow the existing rule (0 all pass, 1 otherwise).
+
+## D-539 — Setup signs in on a terminal; doctor, status and inputs show the state
+
+- **Setup.** `consume setup` of an account-declaring installation with no setup recipe reviews the
+  sign-in instead of refusing (`declare no setup`); with a recipe the sign-in follows it. With
+  `--yes` on a terminal (stdin and stderr) it runs `login` and asks `status` again; without one it
+  runs nothing and says `not run: no terminal`, with the command. Payload key `sign_in`, one entry
+  per installation: state, `before`, the command when a person owes one, `login{ran, exit,
+  result}` and an outcome (`PASS`, `NOT CONFIGURED`, `BLOCKED`); `ok` is false when any is not
+  signed in after `--yes`. The setup record and receipt do not record the sign-in run: their schema
+  is strict and the run is reported in the command's own payload; recording it is B-285.
+- **Shown.** `doctor` (section *Sign-in*, key `sign_in`), `consume status` (`items[].sign_in`) and
+  `consume inputs list` (`installations[].sign_in`, a `Sign-in:` line) add the state only for
+  account-declaring installations; every other output is unchanged. Doctor's `ok` is false for not
+  signed in and configuration error, not for unknown (a status that timed out is no fault of the
+  machine).
+- **TUI.** The TUI's MCP test uses the same smoke path and shows the same stages. Its other views
+  do not show the sign-in yet (B-286).
+
+## D-540 — Uninstall signs out first, unless another installation shares the sign-in
+
+- **When.** A removed (not narrowed) account-declaring installation is signed out of only when no
+  remaining installation on this machine, in any scope or Registry, is the same artifact
+  (`kind/name`): m365-mcp keeps one sign-in per tenant and client, so signing out for one harness
+  would sign the other out too. Then the review says the sign-in is kept and names who keeps it.
+- **Reviewed.** The review gains `sign_out{planned, kept}` and the lines that say it; its digest is
+  the SHA-256 of the removal's digest and each signed-out installation key, so `--expect` confirms
+  exactly the sign-outs shown. With none, the digest is the removal's own.
+- **Run first, never blocking.** `logout` runs before any file is removed (the launcher is still
+  there). A failure (exit not 0, timeout, not startable) does not stop the uninstall: the result
+  says `failed`, the reason and the exact command, and that the sign-in may remain where the
+  artifact keeps it. The CLI runs it; the TUI's uninstall prepares the same plan and does not run
+  `logout` yet (B-286).

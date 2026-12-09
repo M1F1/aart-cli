@@ -2446,6 +2446,38 @@
           "status": "in_progress"
         }
       ]
+    },
+    {
+      "id": "ARTIFACT-ACCOUNT",
+      "title": "An MCP that keeps its own sign-in is driven through its own commands (§219, D-537..D-540)",
+      "status": "in_progress",
+      "steps": [
+        {
+          "id": "1",
+          "title": "Manifest account block, fixed exit codes, forwarding launcher only where declared (D-537)",
+          "status": "done"
+        },
+        {
+          "id": "2",
+          "title": "mcp test: NOT CONFIGURED / BLOCKED inside the installation stage (D-538)",
+          "status": "done"
+        },
+        {
+          "id": "3",
+          "title": "setup runs login on a terminal; doctor, status, inputs show the state (D-539)",
+          "status": "done"
+        },
+        {
+          "id": "4",
+          "title": "uninstall signs out first unless the sign-in is shared; failures reported (D-540)",
+          "status": "done"
+        },
+        {
+          "id": "5",
+          "title": "Review and PR (owner); B-283 consume update payload; B-284..B-286",
+          "status": "pending"
+        }
+      ]
     }
   ]
 }

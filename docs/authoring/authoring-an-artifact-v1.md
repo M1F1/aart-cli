@@ -133,3 +133,37 @@ service from a broken one for this server.
 
 Default-off `--show-response` permits bounded inspection of the server response in current output,
 without application persistence. These behaviors are specified in Product Specification §170.
+
+## An MCP that signs a person in itself
+
+A server that runs its own sign-in -- a device-code OAuth whose tokens it keeps in the Keychain and
+refreshes itself -- has nothing for aart-cli to collect at install, and its token must never reach
+aart-cli or the server's environment. Declare its own account commands instead:
+
+```yaml
+account:
+  summary: Microsoft 365 sign-in (device code)
+  commands:
+    status:
+      - status
+      - --json
+    login:
+      - login
+    logout:
+      - logout
+      - --json
+```
+
+Each command is up to eight literal arguments of your `launch.entrypoint`; aart-cli runs them
+through the installed launcher, with the harness the installation is for, so they see the same
+configuration the server starts with. Only the exit code is read, and its meaning is fixed:
+`status` exits 0 when signed in, 3 when not, 2 on a configuration error (anything else is
+*unknown*); `login` exits 0 once signed in; `logout` exits 0 when no sign-in is left. Nothing a
+command prints is read or kept: `login` speaks to the person's terminal, and `status` may print an
+account name for a person running it by hand.
+
+With the block, `consume mcp test` reports *not signed in* as `NOT CONFIGURED` without starting the
+server, `consume setup <artifact> --profile <harness> --yes` runs `login` on a terminal, doctor and
+`consume status` show the sign-in, and `consume uninstall` runs `logout` before removing the files,
+unless another installation of the same artifact remains. See
+[Product Specification §219](../product-specification/PRODUCT_SPECIFICATION.md#219-an-mcp-that-keeps-its-own-sign-in-is-driven-through-its-own-commands).
