@@ -51,6 +51,11 @@ from aart_cli.application.python_installers import (
 )
 from aart_cli.application.reconciliation import repair_plan_to_data
 from aart_cli.application.settings_relocation import misplaced_user_installations
+from aart_cli.commands._artifact_account import (
+    account_installations,
+    sign_in_section,
+    sign_in_views,
+)
 from aart_cli.configuration.policy import EffectiveConfiguration
 from aart_cli.consumer.application import CONSUMER_REVIEW_MISMATCH
 from aart_cli.consumer.coordinates import CONSUMER_INVALID, parse_artifact_selector
@@ -826,9 +831,20 @@ def run(request: Request) -> int:
         if prepared.value.plan.repair.drift:
             repairs.append(repair_plan_to_data(prepared.value.plan.repair))
 
+    # Whether each installation whose artifact keeps its own sign-in is signed in (§219). A
+    # sign-in a person still owes needs attention; one nobody could establish does not.
+    signed = sign_in_views(
+        account_installations(
+            (item.record for item in inspected.value.inspections),
+            runtime.value.paths.data_root,
+        )
+    )
     payload = {
         "schema_version": 1,
-        "ok": not view.attention_count and not unbound.value and not installers.needs_attention,
+        "ok": not view.attention_count
+        and not unbound.value
+        and not installers.needs_attention
+        and not any(item.needs_person for item in signed),
         "operation": _OPERATION,
         "observed_at": datetime.now(timezone.utc).isoformat(),
         "summary": {
@@ -856,6 +872,7 @@ def run(request: Request) -> int:
         "recorded_actions": [_action_data(item) for item in recorded.value],
         "credentials": [_credential_data(item) for item in credentials],
         "configuration": _configuration_data(effective),
+        **({"sign_in": [item.to_data() for item in signed]} if signed else {}),
     }
     if request.json:
         print(json.dumps(payload, indent=2))
@@ -881,6 +898,7 @@ def run(request: Request) -> int:
                     *_activity_lines(recorded.value, timeline, PresentationProfile.LESS_INFO),
                     "",
                     *_credential_lines(credentials),
+                    *(("", *section) if (section := sign_in_section(signed)) else ()),
                     "",
                     *_configuration_lines(effective),
                 )

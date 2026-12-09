@@ -14,6 +14,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+from aart_cli.application.artifact_account import account_stage
 from aart_cli.application.mcp_smoke import (
     McpCallResult,
     McpNumber,
@@ -33,15 +34,11 @@ from aart_cli.domain.inputs import SKIPPED_INPUT
 from aart_cli.domain.installation_owner import installation_key
 from aart_cli.domain.receipts import InstallationReceipt, InstalledRecord
 from aart_cli.domain.result import Err
+from aart_cli.io.artifact_account import installed_account, installed_intent, observe_sign_in
 from aart_cli.io.credentials import MacOsKeychainProvider
 from aart_cli.io.mcp_smoke import execute_stdio_smoke
-from aart_cli.io.object_store import read_object
 from aart_cli.io.receipt_store import LocalReceiptStore
-from aart_cli.protocol.authoring import AUTHORING_EXTENSION
 from aart_cli.protocol.json import JsonArray, JsonObject, JsonValue
-from aart_cli.protocol.native_schema import parse_artifact_manifest
-from aart_cli.protocol.native_tree import SnapshotEntryKind
-from aart_cli.store.model import ObjectReadRequest, object_store_paths
 
 _MAX_RESPONSE_BYTES = 64 * 1024
 _SMOKE_TEST_FIELDS = frozenset({"tool", "read_only", "arguments", "timeout_seconds"})
@@ -203,27 +200,10 @@ def _resolve_arguments(value: JsonValue, config: dict[str, str]) -> JsonValue:
 def _declaration(
     record: InstalledRecord, data_root: str
 ) -> tuple[SmokeDeclaration | None, str | None]:
-    receipt = record.receipt
-    assert isinstance(receipt, InstallationReceipt)
-    if receipt.object_digest is None:
-        return None, "the installation record does not identify its immutable content"
-    loaded = read_object(ObjectReadRequest(object_store_paths(data_root), receipt.object_digest))
-    if isinstance(loaded, Err) or loaded.value is None:
-        return None, "the installed canonical content is unavailable"
-    entry = next(
-        (
-            item
-            for item in loaded.value.candidate.entries
-            if str(item.path) == "artifact.json" and item.kind is SnapshotEntryKind.FILE
-        ),
-        None,
-    )
-    if entry is None:
-        return None, "the installed canonical content has no artifact manifest"
-    parsed = parse_artifact_manifest(entry.content, path="artifact.json")
-    if isinstance(parsed, Err):
-        return None, "the installed canonical artifact manifest is invalid"
-    return declared_smoke(dict(parsed.value.extensions).get(AUTHORING_EXTENSION))
+    intent, failure = installed_intent(record, data_root)
+    if failure is not None:
+        return None, failure
+    return declared_smoke(intent)
 
 
 def declared_smoke(intent: JsonValue | None) -> tuple[SmokeDeclaration | None, str | None]:
@@ -254,6 +234,19 @@ def declared_smoke(intent: JsonValue | None) -> tuple[SmokeDeclaration | None, s
     )
 
 
+def _sign_in_failure(record: InstalledRecord, data_root: str) -> SmokeStageResult | None:
+    """The installation stage when the artifact's own sign-in is not in place, else `None`.
+
+    Only an artifact that declares an account is asked; every other installation is tested as it
+    always was. Its `status` answers with an exit code alone (§219).
+    """
+
+    account = installed_account(record, data_root)
+    if account is None:
+        return None
+    return account_stage(observe_sign_in(account))
+
+
 def _depends_on_installation() -> SmokeStageResult:
     return SmokeStageResult(
         SmokeStage.PROTOCOL,
@@ -277,6 +270,10 @@ def smoke_installation(
             config_failure,
             _depends_on_installation(),
         )
+    elif (signed_out := _sign_in_failure(record, data_root)) is not None:
+        # An artifact that keeps its own sign-in is usable only once a person has signed in, so
+        # that is part of the installation stage, and the server is not started without it (§219).
+        stages = (signed_out, _depends_on_installation())
     else:
         installation = SmokeStageResult(
             SmokeStage.INSTALLATION,
