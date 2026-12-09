@@ -14,6 +14,11 @@ argument names -- is quoted, once, by the domain's quoter, and never concatenate
 Configuration is per harness, and the launcher is shared, so a launcher that reads configuration is
 started with one argument: the harness that started it. Each harness registration passes its own
 name. A launcher for an artifact with no configuration takes no argument and reads no file.
+
+An artifact that keeps its own sign-in (§219) is the one exception to "one argument": its launcher
+always takes the harness, configured or not, and passes every further argument on to the entry
+point after the declared ones, so `launch.sh <harness> login` signs in through the very interpreter,
+entry file and environment the harness starts the server with.
 """
 
 from __future__ import annotations
@@ -145,12 +150,13 @@ def _config_variable(bound: BoundInput) -> str:
     return _CONFIG_VARIABLE_PREFIX + bound.input.id.value.upper().replace("-", "_")
 
 
-def _harness_preamble(environment: ArtifactEnvironment) -> list[str]:
+def _harness_preamble(environment: ArtifactEnvironment, *, forwards: bool = False) -> list[str]:
     """Take the harness this launcher was started with, and refuse anything that is not one.
 
     Everything composed from it afterwards -- the configuration file it reads and the credential
     item it asks the provider for -- is composed from a value already held to a canonical slug, so
-    neither a path nor a shell expression can reach either.
+    neither a path nor a shell expression can reach either. A forwarding launcher then shifts it
+    off, so what remains is exactly what the entry point is given (§219).
     """
 
     artifact = shell_quote(environment.artifact)
@@ -163,6 +169,7 @@ def _harness_preamble(environment: ArtifactEnvironment) -> list[str]:
         f"    exit {MISSING_CONFIGURATION_STATUS}",
         "    ;;",
         "esac",
+        *(("shift",) if forwards else ()),
     ]
 
 
@@ -338,7 +345,13 @@ def generate_launcher(
                 f"input {item.input.id} uses a binding this launcher cannot render",
             )
 
-    preamble = _harness_preamble(environment) if configured else []
+    # A forwarding launcher always takes the harness first, configured or not, so the arguments
+    # after it are the entry point's whichever harness or test started it (§219).
+    preamble = (
+        _harness_preamble(environment, forwards=contract.forwards_arguments)
+        if configured or contract.forwards_arguments
+        else []
+    )
     reader = _configuration_reader(environment, configured) if configured else []
     content = _render(environment, contract, preamble + reader + assignments, exports, arguments)
     try:
@@ -383,6 +396,10 @@ def _render(
         lines.extend(["", *assignments])
     if exports:
         lines.extend(["", *exports])
-    invocation = ['exec "$AART_CLI_INTERPRETER" "$AART_CLI_ENTRYPOINT"', *arguments]
+    invocation = [
+        'exec "$AART_CLI_INTERPRETER" "$AART_CLI_ENTRYPOINT"',
+        *arguments,
+        *(('"$@"',) if contract.forwards_arguments else ()),
+    ]
     lines.extend(["", " ".join(invocation), ""])
     return "\n".join(lines)

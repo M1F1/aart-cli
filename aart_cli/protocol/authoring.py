@@ -12,6 +12,7 @@ from dataclasses import dataclass, replace
 from enum import Enum
 from typing import Callable, Iterable, Literal, cast, get_args
 
+from aart_cli.domain.artifact_account import AccountDeclaration
 from aart_cli.domain.artifacts import (
     ArtifactFormat,
     ArtifactKind,
@@ -201,6 +202,8 @@ class AuthorManifest:
     plugin_entry: SafeRelativePath | None = None
     #: `artifact.documentation`: where the artifact's longer documentation is (§197).
     documentation: str | None = None
+    #: `account`: the server keeps its own sign-in, driven through these commands (§219).
+    account: AccountDeclaration | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -459,6 +462,92 @@ def _smoke_config_references(
         if isinstance(checked, Err):
             return checked
     return Ok(None)
+
+
+_ACCOUNT_COMMANDS = ("status", "login", "logout")
+
+
+def _parse_account(value: JsonValue, *, path: str) -> Result[AccountDeclaration]:
+    """`account`: the server signs a person in itself, through three commands of its own (§219).
+
+    The commands are arguments of the artifact's own entry point, literal words only: an input's
+    value never becomes one, so the command a person reviews is the command that runs.
+    """
+
+    parsed = _object(value, "account", path=path)
+    if isinstance(parsed, Err):
+        return parsed
+    fields = _fields(
+        parsed.value,
+        required=frozenset({"summary", "commands"}),
+        path=path,
+        label="account",
+    )
+    if isinstance(fields, Err):
+        return fields
+    summary = _string(fields.value["summary"], "account.summary", path=path)
+    if isinstance(summary, Err):
+        return summary
+    commands = _object(fields.value["commands"], "account.commands", path=path)
+    if isinstance(commands, Err):
+        return commands
+    command_fields = _fields(
+        commands.value,
+        required=frozenset(_ACCOUNT_COMMANDS),
+        path=path,
+        label="account.commands",
+    )
+    if isinstance(command_fields, Err):
+        return command_fields
+    words: dict[str, tuple[str, ...]] = {}
+    for name in _ACCOUNT_COMMANDS:
+        parsed_words = _ordered_strings(
+            command_fields.value[name], f"account.commands.{name}", path=path
+        )
+        if isinstance(parsed_words, Err):
+            return parsed_words
+        words[name] = parsed_words.value
+    return _built(
+        lambda: AccountDeclaration(summary.value, words["status"], words["login"], words["logout"]),
+        "account",
+        path=path,
+    )
+
+
+def account_to_intent(account: AccountDeclaration) -> JsonObject:
+    """The normalized `account` block the canonical authoring extension carries."""
+
+    return JsonObject(
+        (
+            (
+                "commands",
+                JsonObject(
+                    (
+                        ("login", JsonArray(account.login)),
+                        ("logout", JsonArray(account.logout)),
+                        ("status", JsonArray(account.status)),
+                    )
+                ),
+            ),
+            ("summary", account.summary),
+        )
+    )
+
+
+def account_from_intent(intent: JsonValue | None) -> AccountDeclaration | None:
+    """The account an installed artifact's authoring intent declares, or none.
+
+    Read back with the parser that wrote it. An intent that holds no `account`, or one this version
+    cannot read, declares none: such an installation behaves as every installation did before.
+    """
+
+    if not isinstance(intent, JsonObject):
+        return None
+    value = intent.get("account")
+    if value is None:
+        return None
+    parsed = _parse_account(value, path="artifact.json")
+    return None if isinstance(parsed, Err) else parsed.value
 
 
 def _parse_smoke_test(
@@ -997,6 +1086,16 @@ def _launch_contract(
     return _built(lambda: LaunchContract(entrypoint, chosen, arguments), "launch", path=path)
 
 
+def _forwarding(
+    contract: LaunchContract | None, account: AccountDeclaration | None
+) -> LaunchContract | None:
+    """The contract of an artifact that keeps its own sign-in forwards its arguments (§219)."""
+
+    if contract is None or account is None:
+        return contract
+    return replace(contract, forwards_arguments=True)
+
+
 def describe_installation(manifest: AuthorManifest) -> InstallDescription:
     """What this manifest says an installation of the artifact needs.
 
@@ -1067,6 +1166,7 @@ def read_install_description(intent: JsonValue, *, path: str) -> Result[InstallD
     contract = _launch_contract(entrypoint, transport, arguments, path=path)
     if isinstance(contract, Err):
         return contract
+    launch = _forwarding(contract.value, account_from_intent(parsed.value))
 
     inputs: tuple[RuntimeInput, ...] = ()
     if "inputs" in fields:
@@ -1083,7 +1183,7 @@ def read_install_description(intent: JsonValue, *, path: str) -> Result[InstallD
         dependencies = parsed_python.value
 
     return _built(
-        lambda: InstallDescription(contract.value, runtime, runtime_version, inputs, dependencies),
+        lambda: InstallDescription(launch, runtime, runtime_version, inputs, dependencies),
         "the install description",
         path=path,
     )
@@ -1729,6 +1829,7 @@ def parse_author_manifest(manifest: DiscoveredAuthorManifest) -> Result[AuthorMa
                 "install",
                 "smoke_test",
                 "plugin",
+                "account",
             }
         ),
         path=raw_path,
@@ -1986,6 +2087,26 @@ def parse_author_manifest(manifest: DiscoveredAuthorManifest) -> Result[AuthorMa
             return parsed_smoke_test
         smoke_test = parsed_smoke_test.value
 
+    account: AccountDeclaration | None = None
+    if "account" in root:
+        if author_kind != "mcp":
+            return _error(
+                AUTHOR_MANIFEST_INVALID,
+                "account is valid only for an mcp artifact",
+                path=raw_path,
+            )
+        if contract.value is None:
+            return _error(
+                AUTHOR_MANIFEST_INVALID,
+                "account commands are arguments of the artifact's entry point, so account needs "
+                "launch.entrypoint",
+                path=raw_path,
+            )
+        parsed_account = _parse_account(root["account"], path=raw_path)
+        if isinstance(parsed_account, Err):
+            return parsed_account
+        account = parsed_account.value
+
     dependencies: PythonDependencySpec | None = None
     if "python" in root:
         parsed_python = _parse_python(root["python"], path=raw_path)
@@ -2042,6 +2163,8 @@ def parse_author_manifest(manifest: DiscoveredAuthorManifest) -> Result[AuthorMa
         intent_entries.append(("python", root["python"]))
     if smoke_test is not None:
         intent_entries.append(("smoke_test", smoke_test))
+    if account is not None:
+        intent_entries.append(("account", account_to_intent(account)))
     if plugin_object is not None:
         intent_entries.append(("plugin", plugin_object))
 
@@ -2058,7 +2181,7 @@ def parse_author_manifest(manifest: DiscoveredAuthorManifest) -> Result[AuthorMa
             runtime_version,
             launch,
             entrypoint,
-            contract.value,
+            _forwarding(contract.value, account),
             inputs,
             dependencies,
             harnesses,
@@ -2068,6 +2191,7 @@ def parse_author_manifest(manifest: DiscoveredAuthorManifest) -> Result[AuthorMa
             smoke_test,
             plugin_entry,
             documentation,
+            account,
         )
     )
 

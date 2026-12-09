@@ -1,0 +1,195 @@
+"""What each surface says and does about an artifact that keeps its own sign-in (§219). Pure.
+
+The effects -- running the installed launcher with an account command -- are `aart_cli.io`'s. This
+module turns what came back (an exit code, or none) into the words, stages and plans the commands
+show, and decides which installations an uninstall signs out of. It never sees a command's output,
+because the effect boundary never hands it over.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import shlex
+from dataclasses import dataclass
+
+from aart_cli.application.mcp_smoke import SmokeOutcome, SmokeStage, SmokeStageResult
+from aart_cli.domain.artifact_account import SignInState
+from aart_cli.domain.identifiers import ObjectDigest
+from aart_cli.domain.installation_owner import InstallationOwner
+
+__all__ = [
+    "AccountRun",
+    "SignInView",
+    "SignOutPlan",
+    "account_stage",
+    "login_command",
+    "plan_sign_outs",
+    "setup_command",
+    "sign_in_line",
+    "sign_out_review_digest",
+]
+
+
+@dataclass(frozen=True, slots=True)
+class AccountRun:
+    """How one account command ended: its exit code, or none, and that said in words.
+
+    `reason` is aart-cli's own sentence (`exited 3`, `did not finish within 30 s`), never anything
+    the command printed.
+    """
+
+    exit_code: int | None
+    reason: str
+
+
+def setup_command(coordinate: str, owner: InstallationOwner) -> str:
+    """The command that signs this one installation in, ready to copy into a terminal."""
+
+    words = [
+        "aart-cli",
+        "consume",
+        "setup",
+        coordinate.partition("@")[0],
+        "--profile",
+        owner.label,
+        "--scope",
+        owner.scope.value,
+    ]
+    if owner.scope.value == "project":
+        words += ["--project", owner.root]
+    words.append("--yes")
+    return " ".join(shlex.quote(word) for word in words)
+
+
+def login_command(argv: tuple[str, ...]) -> str:
+    """The artifact's own login, through its installed launcher, as one shell line."""
+
+    return " ".join(shlex.quote(word) for word in argv)
+
+
+@dataclass(frozen=True, slots=True)
+class SignInView:
+    """One installation's sign-in, as status, doctor, inputs and setup show it."""
+
+    installation: str
+    coordinate: str
+    harness: str
+    summary: str
+    state: SignInState
+    reason: str
+    setup: str
+    login: str
+
+    @property
+    def needs_person(self) -> bool:
+        """Whether a person still owes something before the server can work."""
+
+        return self.state in {SignInState.NOT_SIGNED_IN, SignInState.CONFIGURATION_ERROR}
+
+    def to_data(self) -> dict[str, object]:
+        return {
+            "installation": self.installation,
+            "coordinate": self.coordinate,
+            "harness": self.harness,
+            "summary": self.summary,
+            "state": self.state.value,
+            "reason": self.reason,
+            "command": self.setup if self.needs_person else "",
+            "login": self.login,
+        }
+
+
+def sign_in_line(view: SignInView) -> str:
+    """One line a person reads: whose sign-in, its state, and what fixes it."""
+
+    head = f"{view.summary}: {view.state.value}"
+    if view.state is SignInState.NOT_SIGNED_IN:
+        return f"{head}; sign in with `{view.setup}`"
+    if view.state is SignInState.CONFIGURATION_ERROR:
+        return (
+            f"{head} ({view.reason}); check its configuration with `aart-cli consume inputs list`"
+        )
+    if view.state is SignInState.UNKNOWN:
+        return f"{head} ({view.reason})"
+    return head
+
+
+def account_stage(view: SignInView) -> SmokeStageResult | None:
+    """What the installation stage of `mcp test` is when the sign-in is not in place, or `None`.
+
+    Not signed in and a configuration error are `NOT CONFIGURED`: a person owes a step, and the
+    reason names it. A state nobody could establish is `BLOCKED`: the server may be fine, and so
+    may the sign-in, so it is neither a pass nor a broken server (D-538).
+    """
+
+    if view.state is SignInState.SIGNED_IN:
+        return None
+    if view.state is SignInState.NOT_SIGNED_IN:
+        return SmokeStageResult(
+            SmokeStage.INSTALLATION,
+            SmokeOutcome.NOT_CONFIGURED,
+            f"not signed in ({view.summary}); a person signs in with `{view.setup}`",
+        )
+    if view.state is SignInState.CONFIGURATION_ERROR:
+        return SmokeStageResult(
+            SmokeStage.INSTALLATION,
+            SmokeOutcome.NOT_CONFIGURED,
+            f"the sign-in is not configured ({view.summary}: status {view.reason}); check the "
+            "installation's configuration with `aart-cli consume inputs list`",
+        )
+    return SmokeStageResult(
+        SmokeStage.INSTALLATION,
+        SmokeOutcome.BLOCKED,
+        f"the sign-in state is unknown ({view.summary}: status {view.reason}); test again "
+        "later, or sign in with `" + view.setup + "`",
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class SignOutPlan:
+    """Which removed installations an uninstall signs out of, and which keep their sign-in.
+
+    `sign_out` and `kept` hold installation keys. A sign-in is the artifact's, not one
+    installation's -- m365-mcp keeps one per tenant and client -- so signing out while another
+    installation of the same artifact stays would sign that one out too (§219, INV-313's rule that
+    an uninstall leaves what it does not remove as it was).
+    """
+
+    sign_out: tuple[str, ...]
+    kept: tuple[tuple[str, tuple[str, ...]], ...]
+
+
+def plan_sign_outs(
+    removed: tuple[tuple[str, str], ...], remaining: tuple[tuple[str, str], ...]
+) -> SignOutPlan:
+    """Plan the sign-outs of an uninstall.
+
+    `removed` and `remaining` are `(installation key, artifact)` pairs, where `artifact` names the
+    artifact without its version: the account-declaring installations this uninstall removes, and
+    every installation it leaves. A removed installation is signed out exactly when nothing that
+    remains is the same artifact; otherwise it is kept, naming the installations that remain.
+    """
+
+    sign_out: list[str] = []
+    kept: list[tuple[str, tuple[str, ...]]] = []
+    for key, artifact in sorted(set(removed)):
+        others = tuple(sorted({other for other, name in remaining if name == artifact}))
+        if others:
+            kept.append((key, others))
+        else:
+            sign_out.append(key)
+    return SignOutPlan(tuple(sign_out), tuple(kept))
+
+
+def sign_out_review_digest(base: ObjectDigest, sign_outs: tuple[str, ...]) -> ObjectDigest:
+    """The digest an uninstall's review is confirmed by, covering the sign-outs it will run.
+
+    With none it is `base` itself, so an uninstall of anything that keeps no sign-in is reviewed
+    and confirmed exactly as before. With some, it is the SHA-256 of the base digest and each
+    installation key, one per line, in order: confirming it runs exactly the sign-outs reviewed.
+    """
+
+    if not sign_outs:
+        return base
+    text = "\n".join((str(base), *sign_outs)) + "\n"
+    return ObjectDigest("sha256", hashlib.sha256(text.encode("utf-8")).hexdigest())
