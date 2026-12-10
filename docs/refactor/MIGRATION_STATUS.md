@@ -4,6 +4,25 @@ This file is a chronological evidence log, newest first. Earlier VERIFIED states
 contract tested then. Current obligations are in `NEXT.md`, `plan.json` and
 `INVARIANT_TRACEABILITY.md`; earlier sharing/path allowances are superseded by §169/D-332–D-335.
 
+**2026-12-10, ARTIFACT-ACCOUNT findings (D-541, D-542, B-287): no empty folders after uninstall; a shared sign-in is said.**
+From the m365-mcp enterprise test. Uninstall now removes the `aart-cli/<kind>/<alias>/` and
+`aart-cli/` directories it leaves empty (a defect present on 0.33 for every artifact, D-541); the
+harness directory and a `{}` settings file stay (B-287). Install and setup of an artifact that
+keeps its own sign-in name every other installation of it whose sign-in they share, with its
+`status` (D-542). §219 and the authoring guide say that open OpenCode sessions follow user-scope
+installs at once. Evidence: the slice's findings section.
+
+**2026-12-09, ARTIFACT-ACCOUNT (§219, D-537 to D-540): an MCP that keeps its own sign-in is driven through its own commands.**
+An `mcp` manifest may declare `account: {summary, commands: {status, login, logout}}`; aart-cli
+runs those through the installed launcher (which forwards `"$@"` only for such artifacts) and
+reads only their exit codes (0 signed in, 3 not, 2 configuration error, else unknown), never their
+output. `mcp test` says `NOT CONFIGURED` (or `BLOCKED` for unknown) in the installation stage
+without starting the server; `consume setup --yes` runs `login` on a terminal and otherwise names
+the command; doctor, `consume status` and `consume inputs list` show the state; `consume uninstall`
+runs `logout` first unless another installation of the artifact remains, and reports a failed one
+without stopping. The `consume update` defect reported with the brief is B-283. Evidence:
+`docs/refactor/slices/ARTIFACT-ACCOUNT-sign-in-through-its-own-commands.md`.
+
 **2026-11-28, OPENCODE-HARNESS-VERSION (D-536, B-279): OpenCode 2's uses carry the version it reported.**
 The usage plugin reads `ctx.app.version` (never a command, the environment or a path) and hands it
 over only when it is a version; the hook checks it again, Activity keeps it, and telemetry sends it

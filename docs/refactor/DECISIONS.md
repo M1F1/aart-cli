@@ -13511,3 +13511,141 @@ OpenCode delivered a use, safely and failing softly). OpenCode 1.x and 2 both se
   it, and a field that only repeats another is one more for every reader to reconcile.
 - **Out of scope.** OpenCode 1.x's version, Claude Code's version and a launcher's own version.
 
+
+## D-537 — An artifact's own sign-in is declared as three commands with fixed exit codes (§219)
+
+Owner request, 2026-12-09, on the m365-mcp brief (`account` contract in m365-mcp's SPEC.md, "The
+account commands as a contract"). An MCP whose server keeps its own sign-in (device-code OAuth,
+tokens in the Keychain) has no credential input to hold; aart-cli drives the life cycle instead.
+
+- **Shape.** Top-level `account: {summary, commands: {status, login, logout}}`, each command a
+  list of one to eight literal, unpadded, single-line arguments of at most 128 characters. Only
+  `mcp`, and only with `launch.entrypoint`. Kept, normalized, in the `aart-cli.authoring`
+  extension and read back by the same parser; an installed intent this version cannot read
+  declares no account, so the installation behaves as before.
+- **Exit codes are the contract, not declared.** 0 signed in, 3 not signed in, 2 configuration
+  error, anything else unknown; `logout` succeeds only with 0. Rejected: an `exit:` map and a
+  `login_needs_terminal` flag. One contract is one thing to implement and to review; a device-code
+  login always needs a person, so it always needs a terminal.
+- **Exit codes only.** `status --json` output is not parsed even though m365-mcp offers it: it may
+  name a person (personal data) and a careless server's may hold a token. Output of `status` and
+  `logout` goes to `/dev/null`; `login`'s stdout goes to stderr (the person's terminal) with stdin
+  and stderr inherited. No account name is shown.
+- **Through the installed launcher.** Commands run as `[launch.sh, <harness>, *arguments]` after
+  the launcher's SHA-256 is checked against the receipt, with stdin closed, a 30 s limit for
+  `status`/`logout`, in a new session, from the installation root. The launcher carries the same
+  configuration (the tenant) the harness starts the server with, so the sign-in asked about is
+  the one the server uses.
+- **`"$@"` only where declared.** The launcher of an account-declaring artifact always takes the
+  harness as `$1`, shifts it and passes `"$@"` to the entrypoint (`LaunchContract.forwards_arguments`,
+  written to the contract data only when true); its registration always passes the harness. Every
+  other launcher is byte-identical, so no receipt digest changes and nothing is re-planned.
+  Forwarding for every launcher is B-284.
+- **Evidence.** `tests/artifact_account_test.py` (contract table, Hypothesis properties for the
+  unknown codes, logout, argument vectors, round trip of the intent, a forwarding launcher run
+  for real), `tests/artifact_account_e2e_test.py` (`test_the_launcher_a_harness_runs_also_runs_the_account_commands`,
+  `WithoutAnAccountTest`), `tests/fake_account_artifact.py`.
+
+## D-538 — `mcp test` asks the sign-in inside the installation stage
+
+§170.2 amended. The sign-in is checked inside *installation configuration*, after the ordinary
+inputs and before the server is started, so the report keeps its two stages (INV-250) and its JSON
+shape `targets[].stages[].{stage,outcome,reason}`. Not signed in and a configuration error are
+`NOT CONFIGURED` (a person owes a step, and the reason names `aart-cli consume setup <artifact>
+--profile <harness> --scope <scope> [--project <root>] --yes`); the protocol stage is `NOT RUN`
+and the server is never started. Status exit 1 or any other code, or none, is `BLOCKED`: the server
+and the sign-in may both be fine, so it is neither a pass nor a broken server (`FAIL`). Exit codes
+follow the existing rule (0 all pass, 1 otherwise).
+
+## D-539 — Setup signs in on a terminal; doctor, status and inputs show the state
+
+- **Setup.** `consume setup` of an account-declaring installation with no setup recipe reviews the
+  sign-in instead of refusing (`declare no setup`); with a recipe the sign-in follows it. With
+  `--yes` on a terminal (stdin and stderr) it runs `login` and asks `status` again; without one it
+  runs nothing and says `not run: no terminal`, with the command. Payload key `sign_in`, one entry
+  per installation: state, `before`, the command when a person owes one, `login{ran, exit,
+  result}` and an outcome (`PASS`, `NOT CONFIGURED`, `BLOCKED`); `ok` is false when any is not
+  signed in after `--yes`. The setup record and receipt do not record the sign-in run: their schema
+  is strict and the run is reported in the command's own payload; recording it is B-285.
+- **Shown.** `doctor` (section *Sign-in*, key `sign_in`), `consume status` (`items[].sign_in`) and
+  `consume inputs list` (`installations[].sign_in`, a `Sign-in:` line) add the state only for
+  account-declaring installations; every other output is unchanged. Doctor's `ok` is false for not
+  signed in and configuration error, not for unknown (a status that timed out is no fault of the
+  machine).
+- **TUI.** The TUI's MCP test uses the same smoke path and shows the same stages. Its other views
+  do not show the sign-in yet (B-286).
+
+## D-540 — Uninstall signs out first, unless another installation shares the sign-in
+
+- **When.** A removed (not narrowed) account-declaring installation is signed out of only when no
+  remaining installation on this machine, in any scope or Registry, is the same artifact
+  (`kind/name`): m365-mcp keeps one sign-in per tenant and client, so signing out for one harness
+  would sign the other out too. Then the review says the sign-in is kept and names who keeps it.
+- **Reviewed.** The review gains `sign_out{planned, kept}` and the lines that say it; its digest is
+  the SHA-256 of the removal's digest and each signed-out installation key, so `--expect` confirms
+  exactly the sign-outs shown. With none, the digest is the removal's own.
+- **Run first, never blocking.** `logout` runs before any file is removed (the launcher is still
+  there). A failure (exit not 0, timeout, not startable) does not stop the uninstall: the result
+  says `failed`, the reason and the exact command, and that the sign-in may remain where the
+  artifact keeps it. The CLI runs it; the TUI's uninstall prepares the same plan and does not run
+  `logout` yet (B-286).
+
+## D-541 — Uninstall removes the empty directories it leaves in AART's own namespace
+
+§169.3 amended. Found by the m365-mcp enterprise test of ARTIFACT-ACCOUNT and reproduced on 0.33
+(origin/main) with an MCP that declares no account: installing for opencode at project and user
+scope and uninstalling both left `.opencode/aart-cli/mcp/<alias>/` and
+`~/.config/opencode/aart-cli/mcp/<alias>/` empty (and `opencode.json`/`opencode.jsonc` holding
+`{}`). A pre-existing defect, fixed in its own commit.
+
+- **What goes.** After the recursive removal of an installation's tree
+  (`<harness>/aart-cli/<kind>/<alias>/<name>`, the interpreter's own artifact root), the file
+  interpreter `rmdir`s `<alias>`, `<kind>` and `aart-cli` in that order and stops at the first that
+  is not empty or cannot go. `managed_parents` (pure, `domain/installation_tree.py`) names them and
+  returns none for a root of any other shape, so an older layout prunes nothing.
+- **Why only those.** `aart-cli/` is the one directory name AART owns inside a harness
+  (`MANAGED_TREE_DIRECTORY`); everything under it is AART's by that rule, and `rmdir` cannot take a
+  directory that holds anything, so a file or directory somebody put there keeps its directory and
+  every one above it. Recording which directories an install created was rejected: a receipt field
+  and a migration for what the namespace rule already settles.
+- **Not changed (B-287).** The harness's own directories (`.opencode/`, `~/.config/opencode/`)
+  and a settings file left as `{}`: aart-cli cannot tell whether a person had them, and deleting a
+  harness's configuration file is a decision of its own.
+- **Not reviewed separately.** Pruning is part of removing the tree, not an effect of its own, so
+  plans and review digests are unchanged.
+- **Evidence.** `tests/managed_tree_pruning_test.py`: a property over generated harness roots and
+  coordinates (exactly the three directories, never at or above the harness root), refusals of
+  other shapes, and public install/uninstall at both scopes for opencode (nothing of `aart-cli/`
+  left; harness directories kept; a person's file keeps `aart-cli/`; a directory made beforehand
+  stays).
+
+## D-542 — Install and setup say which installation shares the sign-in
+
+§219 amended. Found by the m365-mcp enterprise test of ARTIFACT-ACCOUNT: uninstall said "Sign-in
+kept for ...", but installing or setting up a second installation of the same artifact said
+nothing about sharing a sign-in with the first, so a person learned of it only when removing one.
+
+- **What is said.** When an install (or update) creates, or a setup acts on, an installation whose
+  artifact keeps its own sign-in, and another installation of the same artifact (`kind/name`, from
+  any Registry, as INV-345 counts them) is on the machine, the review and the result add
+  `Sign-in shared with <installation>: <state>` per other installation, and the JSON payload
+  `shared_sign_in` with each one's sign-in view (§219's fields). The state is that installation's
+  own `status`, read by exit code only (INV-344).
+- **Which installation is "another".** `shared_sign_ins` (pure, `application/artifact_account.py`)
+  compares installation keys without their version, so updating an installation in place is not
+  sharing with itself, and a second harness, scope or project is.
+- **Which installs it applies to.** An installation being created keeps its own sign-in exactly when
+  its launch contract forwards its arguments, which §219 gives only to account-declaring
+  artifacts; the other installations are found through their receipts' content, as `status` finds
+  them. With no subject or no other installation nothing is said and no `status` runs.
+- **Not part of the plan.** The line reports the machine now, like documentation links; the review
+  digest does not cover it, so a sign-in that changes between review and `--yes` refuses nothing.
+- **Setup.** One helper (`setup_sign_in_report`) gives every setup path its `sign_in` and
+  `shared_sign_in` fields, so a setup with a recipe and one with only a sign-in say the same.
+- **Also recorded (no code).** An open OpenCode session picks up a user-scope installation at once
+  and loses it at uninstall; §219 and the authoring guide say so as expected harness behaviour.
+- **Evidence.** `tests/artifact_account_test.py::SharedSignInTest` (examples and a property: only
+  installed keys of a subject's artifact, never a subject at any version, and all of those);
+  `tests/artifact_account_e2e_test.py` (install review, text and `--yes`; setup review, text and
+  `--yes`; a first install and a reinstall say nothing and run no `status`; an artifact without an
+  account never gets the field). Targeted mutations S1 to S7 killed.

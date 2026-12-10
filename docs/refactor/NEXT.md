@@ -1,6 +1,18 @@
 # AART Refactor — Next Work
 
-## Where the work is (2026-11-28, OPENCODE-HARNESS-VERSION)
+## Where the work is (2026-12-09, ARTIFACT-ACCOUNT)
+
+**ARTIFACT-ACCOUNT** (§219, D-537 to D-540): an MCP that keeps its own sign-in (m365-mcp) declares
+`account` commands; aart-cli drives `status`/`login`/`logout` through the installed launcher and
+reads only exit codes; after the m365-mcp enterprise test, D-541 (no empty folders after uninstall)
+and D-542 (install and setup say who shares the sign-in), B-287 open. Branch `feat/artifact-managed-account` (worktree
+`/Users/mifi/code/aart-cli-artifact-account`), not pushed; the owner reviews and opens the PR.
+m365-mcp's maintainer adds the `account` block and the exit codes its SPEC promises. Next: B-283
+(`consume update` reports success with the old payload; a pinned MCP cannot be updated), then
+B-286 (the TUI's Installed, Doctor, setup and uninstall), B-285, B-284. Evidence:
+`docs/refactor/slices/ARTIFACT-ACCOUNT-sign-in-through-its-own-commands.md`.
+
+## Where the work was (2026-11-28, OPENCODE-HARNESS-VERSION)
 
 **OPENCODE-HARNESS-VERSION** (D-536): OpenCode 2's uses carry `harness_version` from
 `ctx.app.version`, sent from contract revision 8; B-279 is resolved by it. Branch

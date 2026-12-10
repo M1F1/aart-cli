@@ -89,6 +89,9 @@ from aart_cli.store.model import (
 )
 
 CONFIGURED_SETUP_INVALID = DiagnosticCode("configured-setup-invalid")
+#: Said when nothing selected declares a setup recipe. An artifact that keeps its own sign-in has
+#: setup all the same -- its sign-in (§219) -- so the command tells this refusal apart by it.
+NO_SETUP_DECLARED = "selected configured installations declare no setup"
 
 
 def _error(message: str) -> Err:
@@ -714,7 +717,7 @@ def configured_installed_setup_completion(
             )
             outcomes.append(ConsumerTerminalItem(key, "current", setup_status="pending"))
     if not items:
-        return _error("selected configured installations declare no setup")
+        return _error(NO_SETUP_DECLARED)
     try:
         request = ConsumerActionRequest(
             "install",

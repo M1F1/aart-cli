@@ -178,6 +178,20 @@ def _mcp_blueprint(name: str) -> _Blueprint:
             ),
         ),
         (
+            "account",
+            _object(
+                (
+                    "commands",
+                    _object(
+                        ("login", _strings("login")),
+                        ("logout", _strings("logout", "--json")),
+                        ("status", _strings("status", "--json")),
+                    ),
+                ),
+                ("summary", "Sign-in to the service (device code)"),
+            ),
+        ),
+        (
             "smoke_test",
             _object(
                 ("arguments", _object(("limit", 1))),
@@ -192,7 +206,7 @@ def _mcp_blueprint(name: str) -> _Blueprint:
     return _Blueprint(
         "mcp",
         document,
-        optional=("compatibility", "inputs", "python", "smoke_test"),
+        optional=("account", "compatibility", "inputs", "python", "smoke_test"),
         nested_optional=(
             ("artifact", "documentation"),
             ("artifact", "summary"),
@@ -301,6 +315,11 @@ def _guidance() -> JsonObject:
 
 #: One line per optional position: what it is for, not what it contains.
 _EXPLANATIONS: dict[str, str] = {
+    "account": (
+        "Only for a server that signs a person in itself and keeps the sign-in: the entrypoint's "
+        "own status, login and logout commands (exit 0 signed in, 3 not signed in, 2 configuration "
+        "error)."
+    ),
     "arguments": "Extra arguments the server is started with, after the entrypoint.",
     "compatibility": "Narrow the artifact to the harnesses and platforms it actually runs on.",
     "documentation": "A link to the artifact's own manual: how to get its credentials and set it up.",
@@ -357,7 +376,10 @@ _UNREAD_NOTE: tuple[str, ...] = (
 )
 
 _SMOKE_NOT_GENERATED: tuple[str, ...] = (
-    "## MCP-only smoke fields are not valid for this artifact kind:",
+    "## MCP-only smoke and account fields are not valid for this artifact kind:",
+    "#? account:",
+    "#?   commands: null",
+    "#?   summary: Sign-in",
     "#? smoke_test:",
     "#?   arguments: null",
     "#?   read_only: true",

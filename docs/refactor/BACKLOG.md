@@ -5521,3 +5521,51 @@ which decides whether the use is the plugin installation's (§214) or `unmanaged
 of an MCP server whose name holds characters outside `[A-Za-z0-9_-]`, which the plugin assumes are
 made `_`. Promotion condition: a plugin skill seen as `unmanaged`, or a server with such a name
 whose uses are missing. Measure with B-278's recipe (fake model, isolated home).
+
+## B-283 — `consume update` of an MCP leaves the old payload, and a pinned one cannot be updated
+
+Status: **open**, found 2026-12-09 by m365-mcp's maintainer (brief "aart-cli-brief-artifact-credential",
+last section), not reproduced here. Not critical for §219, which does not touch update.
+
+(a) Install without a pin (`1.0.0`), publish `1.0.1`, `aart-cli consume update <artifact> --yes`:
+the result is `ok` and status says `@1.0.1 current, ready`, but `payload/` still holds the `1.0.0`
+files. The payload path carries no version and the directory is read-only (`dr-x------`), so the
+new files were apparently never written over it, yet the receipt says they were.
+
+(b) Installed pinned `lab/mcp/m365-mcp@1.0.0`: `update` fails with
+`installation-proposal-invalid: a previous version was named for opencode/project:lab/mcp/m365-mcp,
+which is not being installed`, and status then lists both `1.0.0` and `1.0.1` as `ready`.
+
+Repro: a local Registry with `1.0.0` and then `1.0.1` of one MCP, a temporary `AART_CLI_HOME`,
+install into `opencode` at project scope (pinned for (b)), publish `1.0.1`, `update --yes`, compare
+`payload/` with `1.0.1` and run `consume status`. Promotion: an update that reports success with
+old files is critical by itself (the receipt lies), so take it next.
+
+## B-284 — Every launcher forwards its arguments
+
+Status: **open**, noncritical (D-537). Only an account-declaring artifact's launcher passes `"$@"`.
+Doing it for every launcher changes every launcher's bytes and therefore its receipt digest, so
+each existing installation would show as drifted until updated; it needs a reviewed migration.
+
+## B-285 — Record a sign-in run in the setup record and receipt
+
+Status: **open**, noncritical (D-539). `consume setup` reports whether `login` ran and how it ended
+in its payload, but the setup record (strict schema) and the receipt do not. Add an optional,
+content-free entry (ran, exit code, outcome) to both, never output.
+
+## B-286 — The TUI shows the sign-in and signs out on uninstall
+
+Status: **open**, noncritical (D-539, D-540). The TUI's MCP test shows §219's stages; its
+Installed and Doctor views do not show the sign-in state, its setup does not run `login`, and its
+uninstall does not run `logout` (the CLI does). Promotion: a TUI user who removes m365-mcp and
+expects to be signed out.
+
+## B-287 — A harness directory and a `{}` settings file left after the last uninstall
+
+Status: **open**, noncritical (D-541, 2026-12-10). After uninstalling the last installation for
+opencode, `.opencode/` (project) or `~/.config/opencode/` (user) can remain empty apart from an
+`opencode.json`/`opencode.jsonc` holding `{}` that the install created. Removing either needs to
+know that aart-cli created it (no record says so today) and that the harness does not need the
+file; deleting a person's configuration file is worse than leaving an empty one. Promotion: a
+receipt that records the settings file and directory as created by the install, and a measured
+rule per harness that an empty file may go.

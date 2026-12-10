@@ -34,7 +34,7 @@ import re
 
 from .identifiers import ArtifactCoordinate
 
-__all__ = ["MANAGED_TREE_DIRECTORY", "installation_tree_root"]
+__all__ = ["MANAGED_TREE_DIRECTORY", "installation_tree_root", "managed_parents"]
 
 #: The one directory name AART owns inside somebody else's harness. Everything it writes that is
 #: not a harness-format file of the harness's own is under this, so an operator looking at a
@@ -84,3 +84,29 @@ def installation_tree_root(coordinate: ArtifactCoordinate, *, harness_root: str)
         _component(coordinate.source.value, "registry alias"),
         _component(coordinate.artifact.name, "artifact name"),
     )
+
+
+def managed_parents(tree_root: str) -> tuple[str, ...]:
+    """The directories above an installation tree that are AART's own, nearest first.
+
+    For `<harness root>/aart-cli/<kind>/<alias>/<name>` they are `<alias>`, `<kind>` and the
+    managed directory itself -- what an uninstall may take away once removing the tree left them
+    empty (D-541). Never the harness root or anything above it: whether a person had those is not
+    something AART can know. Any path not shaped like `installation_tree_root`'s has none, so an
+    older layout, or a root recorded somewhere else, leaves every directory where it is.
+    """
+
+    if (
+        not isinstance(tree_root, str)
+        or not posixpath.isabs(tree_root)
+        or posixpath.normpath(tree_root) != tree_root
+    ):
+        return ()
+    parts = tree_root.split("/")
+    if len(parts) < 5 or parts[-4] != MANAGED_TREE_DIRECTORY:
+        return ()
+    if any(_COMPONENT_RE.fullmatch(part) is None for part in parts[-3:]):
+        return ()
+    alias = posixpath.dirname(tree_root)
+    kind = posixpath.dirname(alias)
+    return (alias, kind, posixpath.dirname(kind))

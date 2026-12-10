@@ -233,7 +233,8 @@ def plan_artifact_installation(
                 target,
                 registration_name or identity.name,
                 launcher.value.command,
-                (target.harness,) if values else (),
+                # A forwarding launcher (§219) always takes its harness, configured or not.
+                (target.harness,) if values or contract.forwards_arguments else (),
                 transport=contract.transport,
             )
             for target in targets

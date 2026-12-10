@@ -62,6 +62,10 @@ class LaunchContract:
     entrypoint: str
     transport: Transport = Transport.STDIO
     arguments: tuple[str, ...] = ()
+    #: The launcher takes the harness first and passes every further argument on to the entry
+    #: point, after `arguments`. Only an artifact that keeps its own sign-in has it (§219): its
+    #: account commands are arguments of the same entry point, run exactly as a harness runs it.
+    forwards_arguments: bool = False
 
     def __post_init__(self) -> None:
         if (
@@ -78,6 +82,8 @@ class LaunchContract:
             for argument in self.arguments
         ):
             raise ValueError("launch arguments are invalid")
+        if not isinstance(self.forwards_arguments, bool):
+            raise ValueError("whether a launcher forwards its arguments is true or false")
 
 
 def launcher_path(environment: object) -> str:
@@ -90,8 +96,12 @@ def launcher_path(environment: object) -> str:
 
 
 def launch_contract_to_data(contract: LaunchContract) -> dict[str, object]:
-    return {
+    data: dict[str, object] = {
         "arguments": list(contract.arguments),
         "entrypoint": contract.entrypoint,
         "transport": contract.transport.value,
     }
+    # Only where it is true, so every contract without it reads exactly as it always did.
+    if contract.forwards_arguments:
+        data["forwards_arguments"] = True
+    return data

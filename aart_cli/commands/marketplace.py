@@ -25,6 +25,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from aart_cli import command_outcome as _common
+from aart_cli.application.artifact_account import sign_out_review_digest
 from aart_cli.application.command_line_inputs import (
     COMMAND_LINE_INPUT_INVALID,
     CommandLineInput,
@@ -53,6 +54,16 @@ from aart_cli.application.installation_inputs import (
     retained_input_sources,
 )
 from aart_cli.application.installed_setup import declared_setup_to_data
+from aart_cli.commands._artifact_account import (
+    account_installations,
+    installation_sign_ins,
+    installing_accounts,
+    setup_sign_in_report,
+    shared_sign_in,
+    sign_in_section,
+    sign_out_report,
+    sign_out_review,
+)
 from aart_cli.configuration.model import SourceKind
 from aart_cli.configuration.policy import EffectiveConfiguration
 from aart_cli.consumer.application import (
@@ -60,6 +71,7 @@ from aart_cli.consumer.application import (
     ConsumerApplicationService,
 )
 from aart_cli.consumer.configured_setup import (
+    NO_SETUP_DECLARED,
     ConfiguredSetupService,
     configured_consumer_completion,
     configured_installed_setup_completion,
@@ -108,6 +120,7 @@ from aart_cli.domain.selection import (
     OwnershipKind,
     VersionConstraint,
 )
+from aart_cli.io.artifact_account import InstalledAccount
 from aart_cli.io.configured_configuration_action import installed_configuration_values
 from aart_cli.io.configured_installation_action import (
     InstallationHost,
@@ -1145,7 +1158,10 @@ def _configured_lifecycle(
             for key, groups in asked.items()
         ]
     asking = _asking_lines(asked)
+    # Not part of the reviewed plan: it is what another installation's `status` says now (D-542).
+    sharing = installing_accounts(prepared.value.draft.placements, prepared.value.draft.owners)
     if not request.yes:
+        shared, shared_lines = shared_sign_in(runtime.paths.data_root, sharing)
         _emit(
             request,
             operation,
@@ -1156,10 +1172,12 @@ def _configured_lifecycle(
                 "finalized": False,
                 "review_digest": digest,
                 "review": review_data,
+                **({"shared_sign_in": shared} if shared else {}),
             },
             render_install_plan(view, PresentationProfile.LESS_INFO)
             + _documentation_lines(documentation)
             + asking
+            + shared_lines
             + ("Reviewed only; re-run with --yes to apply this exact plan.",),
         )
         return _common.OK
@@ -1302,6 +1320,10 @@ def _configured_lifecycle(
             declared_setup_to_data(item) for item in completed.value.pending_setup
         ]
         lines += render_pending_setup(completed.value.pending_setup)
+    shared, shared_lines = shared_sign_in(runtime.paths.data_root, sharing)
+    if shared:
+        payload["shared_sign_in"] = shared
+        lines += shared_lines
     _emit(
         request,
         operation,
@@ -1559,7 +1581,14 @@ def _configured_uninstall(request: Request, selectors: tuple[ArtifactSelector, .
         return _emit_error(request, prepared, operation)
 
     proposal = prepared.value.proposal
-    digest = str(prepared.value.review_digest)
+    # The sign-outs an artifact that keeps its own sign-in is given are reviewed with the removal,
+    # so the digest that confirms one covers both; with none it is the removal's own (§219).
+    digest = str(
+        sign_out_review_digest(
+            prepared.value.review_digest,
+            tuple(item.installation for item in prepared.value.sign_out),
+        )
+    )
     removing = [
         {"key": str(item.coordinate), "status": "planned", "detail": ""}
         for item in prepared.value.removals
@@ -1582,6 +1611,9 @@ def _configured_uninstall(request: Request, selectors: tuple[ArtifactSelector, .
         "risks": [risk.name.lower().replace("_", "-") for risk in proposal.risks],
         "credentials": {"deleted": deleted},
     }
+    signing_out, signing_lines = sign_out_review(prepared.value.sign_out, prepared.value.kept)
+    if signing_out:
+        review_data["sign_out"] = signing_out
     review_lines = (
         f"Removing {len(removing)} artifact(s):",
         *(f"  - {item['key']}" for item in removing),
@@ -1590,6 +1622,7 @@ def _configured_uninstall(request: Request, selectors: tuple[ArtifactSelector, .
             if deleted
             else ("Credentials deleted with their installations: none.",)
         ),
+        *signing_lines,
     )
     if not request.yes:
         _emit(
@@ -1646,9 +1679,11 @@ def _configured_uninstall(request: Request, selectors: tuple[ArtifactSelector, .
         recorded_at=now.isoformat(),
         today=now.date(),
         interface="cli",
+        sign_out=True,
     )
     if isinstance(completed, Err):
         return _emit_error(request, completed, operation)
+    signed_out, signed_out_lines = sign_out_report(completed.value.signed_out)
     receipt = completed.value.recorded.receipt
     successful = receipt.outcome.value in {"succeeded", "attention"}
     payload = {
@@ -1669,12 +1704,13 @@ def _configured_uninstall(request: Request, selectors: tuple[ArtifactSelector, .
             for item in receipt.artifacts
         ],
         "receipt": receipt_detail_to_data(receipt),
+        **({"sign_out": signed_out} if signed_out else {}),
     }
     _emit(
         request,
         operation,
         payload,
-        render_transaction_success(receipt, PresentationProfile.LESS_INFO),
+        render_transaction_success(receipt, PresentationProfile.LESS_INFO) + signed_out_lines,
     )
     return _common.OK if successful else _common.ERROR
 
@@ -1714,6 +1750,13 @@ def _configured_status(request: Request, selectors: tuple[ArtifactSelector, ...]
         if not selectors
         or any(_status_matches(selector, item.coordinate) for selector in selectors)
     )
+    # Whether each installation whose artifact keeps its own sign-in is signed in (§219).
+    signed = {
+        view.installation: view
+        for view in installation_sign_ins(
+            runtime.value.paths.data_root, frozenset(item.row for item in installed)
+        )
+    }
     payload = {
         "schema_version": 1,
         "ok": True,
@@ -1729,6 +1772,7 @@ def _configured_status(request: Request, selectors: tuple[ArtifactSelector, ...]
                 "detail": "" if item.health == "ready" else f"health: {item.health}",
                 "health": item.health,
                 **({"members": list(item.members)} if item.members else {}),
+                **({"sign_in": signed[item.row].to_data()} if item.row in signed else {}),
             }
             for item in installed
         ],
@@ -1741,7 +1785,8 @@ def _configured_status(request: Request, selectors: tuple[ArtifactSelector, ...]
             line
             for item in installed
             for line in render_installed_artifact(item, PresentationProfile.LESS_INFO)
-        ),
+        )
+        + sign_in_section(tuple(signed.values())),
     )
     return _common.OK
 
@@ -1769,14 +1814,18 @@ def _configured_setup(request: Request, selectors: tuple[ArtifactSelector, ...])
     )
     if isinstance(inspected, Err):
         return _emit_error(request, inspected, operation)
-    installed = tuple(
-        item.record.coordinate
+    selected = tuple(
+        item
         for item in inspected.value.inspections
         if not selectors
         or any(_status_matches(selector, item.coordinate) for selector in selectors)
     )
+    installed = tuple(item.record.coordinate for item in selected)
     if not installed:
         return None
+    # An artifact that keeps its own sign-in is set up by signing in (§219).
+    data_root = runtime.value.paths.data_root
+    accounts = account_installations((item.record for item in selected), data_root)
     host = InstallationHost(
         runtime.value.paths.data_root,
         project_root,
@@ -1793,6 +1842,8 @@ def _configured_setup(request: Request, selectors: tuple[ArtifactSelector, ...])
         authorize_custom_entrypoint=request.authorize_custom_entrypoint,
     )
     if isinstance(projected, Err):
+        if accounts and projected.diagnostics[0].message == NO_SETUP_DECLARED:
+            return _sign_in_only(request, operation, accounts, data_root)
         return _emit_error(request, projected, operation)
     review, outcome, service = projected.value
     review_data = json.loads(canonical_json_bytes(consumer_review_value(review)).decode("utf-8"))
@@ -1804,6 +1855,7 @@ def _configured_setup(request: Request, selectors: tuple[ArtifactSelector, ...])
     )
     if not request.yes:
         setup_data = _setup_payload(queue)
+        signing, signing_lines, _ = setup_sign_in_report(accounts, data_root, confirmed=False)
         _emit(
             request,
             operation,
@@ -1815,10 +1867,12 @@ def _configured_setup(request: Request, selectors: tuple[ArtifactSelector, ...])
                 "review_digest": str(review.review_digest),
                 "review": review_data,
                 "setup": setup_data,
+                **signing,
             },
             render_consumer_review(review)
             + tuple(line for plan in queue.plans for line in render_setup_review(plan.legacy_plan))
             + render_setup_payload(setup_data, planned_effects=False)
+            + signing_lines
             + ("Reviewed only; re-run with --yes to apply this exact plan.",),
         )
         return _common.OK
@@ -1831,18 +1885,42 @@ def _configured_setup(request: Request, selectors: tuple[ArtifactSelector, ...])
         )
         return _emit_error(request, Err((refusal,)), operation)
     setup_payload, setup_ok = _run_setup_queue(request, service, review, outcome)
+    signing, signing_lines, signed_in = setup_sign_in_report(accounts, data_root, confirmed=True)
     payload = {
         "schema_version": 1,
-        "ok": setup_ok,
+        "ok": setup_ok and signed_in,
         "operation": operation,
         "finalized": True,
         "review_digest": str(review.review_digest),
         "session_status": outcome.session_status,
         "setup": setup_payload,
+        **signing,
     }
-    lines = render_setup_payload(setup_payload)
+    lines = render_setup_payload(setup_payload) + signing_lines
     _emit(request, operation, payload, lines)
-    return _common.OK if setup_ok else _common.ERROR
+    return _common.OK if payload["ok"] else _common.ERROR
+
+
+def _sign_in_only(
+    request: Request, operation: str, accounts: tuple[InstalledAccount, ...], data_root: str
+) -> int:
+    """`consume setup` of installations whose only setup is their own sign-in (§219).
+
+    There is no recipe to review, so there is no review digest either: the review says each
+    installation's state and that `--yes` runs `login` where one is missing, and `--yes` does.
+    """
+
+    signing, lines, signed_in = setup_sign_in_report(accounts, data_root, confirmed=request.yes)
+    payload = {
+        "schema_version": 1,
+        "ok": signed_in or not request.yes,
+        "operation": operation,
+        "finalized": request.yes,
+        **signing,
+    }
+    closing = () if request.yes else ("Reviewed only; re-run with --yes to sign in.",)
+    _emit(request, operation, payload, lines + closing)
+    return _common.OK if payload["ok"] else _common.ERROR
 
 
 def _lifecycle(request: Request, action: str) -> int:

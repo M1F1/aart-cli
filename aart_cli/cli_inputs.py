@@ -18,6 +18,7 @@ import sys
 from datetime import date
 
 from . import command_outcome as _common
+from .application.artifact_account import SignInView, sign_in_line
 from .application.consumer_ui import (
     ConsumerActionKind,
     ConsumerUiCommand,
@@ -33,6 +34,7 @@ from .application.credentials_and_variables import (
     installation_parts,
     select_installations,
 )
+from .commands._artifact_account import installation_sign_ins
 from .consumer_actions import LocalConsumerActions
 from .domain.installation_owner import describe_installation
 from .domain.result import Err
@@ -180,6 +182,7 @@ def _list(request: Request, actions: LocalConsumerActions) -> int:
     }
     documents: list[dict[str, object]] = []
     lines: list[str] = []
+    signed = _sign_ins(request, frozenset(named))
     for key in (item for item in keys if item in named):
         inputs = _inputs(actions, key)
         documents.append(
@@ -213,6 +216,7 @@ def _list(request: Request, actions: LocalConsumerActions) -> int:
                     }
                     for item in inputs.credentials
                 ],
+                **({"sign_in": signed[key].to_data()} if key in signed else {}),
             }
         )
         if lines:
@@ -233,6 +237,8 @@ def _list(request: Request, actions: LocalConsumerActions) -> int:
                 lines.append(
                     f"    set it in a terminal: {_command('set-credential', key, view.input)}"
                 )
+        if key in signed:
+            lines.append(f"  Sign-in: {sign_in_line(signed[key])}")
         if inputs.documentation:
             lines.append(f"  Documentation: {inputs.documentation}")
     _emit(
@@ -246,6 +252,20 @@ def _list(request: Request, actions: LocalConsumerActions) -> int:
         tuple(lines) or ("No installed artifact here has configuration values or credentials.",),
     )
     return _common.OK
+
+
+def _sign_ins(request: Request, keys: frozenset[str]) -> dict[str, SignInView]:
+    """Edge: the sign-in of each listed installation whose artifact keeps its own (§219)."""
+
+    from .commands._configured_runtime import load_runtime_configuration
+
+    runtime = load_runtime_configuration(request, content_required=False)
+    if isinstance(runtime, Err):
+        return {}
+    return {
+        view.installation: view
+        for view in installation_sign_ins(runtime.value.paths.data_root, keys)
+    }
 
 
 def _notice(update) -> tuple[str, ...]:

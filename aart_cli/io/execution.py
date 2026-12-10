@@ -73,6 +73,7 @@ from aart_cli.domain.hooks import (
     settings_entry_to_json,
 )
 from aart_cli.domain.inputs import SKIPPED_INPUT
+from aart_cli.domain.installation_tree import managed_parents
 from aart_cli.domain.managed_blocks import (
     merge_managed_block,
     remove_managed_block,
@@ -344,6 +345,8 @@ class FileEffectInterpreter:
             ):
                 _make_tree_removable(effect.destination)
                 shutil.rmtree(effect.destination)
+                if effect.destination == self.environment.root:
+                    _prune_managed_parents(effect.destination)
             elif os.path.isdir(effect.destination) and not os.path.islink(effect.destination):
                 os.rmdir(effect.destination)
             else:
@@ -354,6 +357,21 @@ class FileEffectInterpreter:
                 f"cannot remove {effect.destination}: {error.strerror or error}",
             )
         return Ok(f"removed {effect.destination}")
+
+
+def _prune_managed_parents(tree_root: str) -> None:
+    """Edge: take away AART's own directories above a removed tree that it left empty (D-541).
+
+    `os.rmdir` removes only an empty directory, so anything somebody put there keeps its directory
+    and every one above it; the first that is not empty, or cannot go, ends the walk. A failure here
+    is no failure of the removal, which is already done.
+    """
+
+    for parent in managed_parents(tree_root):
+        try:
+            os.rmdir(parent)
+        except OSError:
+            return
 
 
 class RuntimeEffectInterpreter:
