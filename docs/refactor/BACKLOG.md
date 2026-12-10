@@ -5632,3 +5632,12 @@ refuses an outside value). Promotion: with part 3 of the config-values plan.
 Status: **open**, noncritical (found 2026-12-10). `pyproject.toml` sets no pytest `pythonpath`, so
 the `pytest` command fails to collect with `No module named 'aart_cli'`; `python -m pytest` and the
 repository's unittest gates work. Promotion: a gate or contributor that runs bare `pytest`.
+
+## B-297 — Real-install tests fail where `ensurepip` fails
+
+Status: **open**, noncritical (found 2026-12-10). In a sandbox where `python -m ensurepip` exits
+non-zero, every test that performs a real install (`update_retained_inputs_e2e_test`, two drives in
+`install_time_config_form_test`, and others) fails at `create-python-environment`, and no
+configuration file is written. `tests/config_values_tui_test.py` asserts the held reviewed
+install's sources for this reason instead of the file. Promotion: a gate that runs these where
+`ensurepip` is unavailable.

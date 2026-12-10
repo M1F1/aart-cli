@@ -8857,6 +8857,10 @@ its new installations.
 **Amended 2026-12-10 by D-546 (§220):** the form and the summary say what each value is, and an
 input with `choices` is drawn as its options. §172.4 describes the rows.
 
+**Amended 2026-12-10 by D-547:** 07 is no longer only a summary once a plan was reviewed. Where it
+shows the plan's configuration values, its legend offers `[e] Edit values`, which opens the same
+form with the values the plan holds; §172.4 says what Continue and Esc then do.
+
 ### 08 Remediation — folded into 09
 
 There is no separate Remediation screen. The material changes aart-cli will make to satisfy the
@@ -11104,6 +11108,22 @@ before. An input left at its declared default is an answer, not a skip.
 
 Credentials are unchanged.
 
+**Amended 2026-12-10 by D-547.** 07 is a summary of the plan only until the person asks to change
+a value; it is not read-only after the review.
+
+- **`[e] Edit values`** is in the legend of every screen that shows the plan's configuration values
+  before installing: 07 as a summary, Ready, and on the Default path (§173.7) the same screens, and
+  16 for an update. It is not offered while the form is open, before a plan exists, or when the
+  artifact has no `kind: config` input. Credentials keep their provider's moment and are not in it.
+- **The form** is the one 05 -> 07 opens, filled with the values the plan holds: what was answered,
+  and an untouched default marked as in D-546. Opened from Ready, it is 07, and Esc returns to Ready.
+- **Continue** prepares the plan again with the answers, exactly as the form before review does:
+  the review digest, semantic identity and selection identity are cleared, the person sees the new
+  review, and installing writes the new values. Nothing is special-cased when nothing changed; the
+  plan is prepared again and its digest may come out the same. On 16 the update is prepared again.
+- **Esc** leaves the form without Continue. Nothing changes: the person is back where `[e]` was
+  pressed, with the plan and its review digest still valid.
+
 ## 172.5 07a Scope
 
 There is one row for each artifact and harness pair. The scopes offered for a pair are the ones
@@ -11259,6 +11279,10 @@ After choosing in the Marketplace and pressing Install, a person chooses the pat
   harness that can host it. The scope is the Settings default scope when offered, else the only
   offered one.
 - **Custom** is the §172 flow: 05, 07, 07a, 07b, Ready.
+
+**Amended 2026-12-10 by D-547:** on the Default path 07 is not read-only either. 07 as a summary and
+Ready offer `[e] Edit values` as in §172.4, and Continue prepares the Default plan again with the
+new answers.
 
 The choice is screen **05p Install Path**, between Install and 05, with Default first. It states
 what Default will use. When a Settings value cannot be applied to the selection, Default does

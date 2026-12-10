@@ -184,6 +184,8 @@ class ConsumerUiEventKind(str, Enum):
     EDIT_CONFIGURATION = "edit-configuration"
     #: Enter on a 07b secret row, and the adapter's answer: whether the store now asks for it.
     REQUEST_SECRET = "request-secret"
+    #: `[e]` on a screen that shows the plan's config values: open the form on them (D-547).
+    EDIT_VALUES = "edit-values"
     SECRET_ASKED = "secret-asked"
 
 
@@ -617,6 +619,8 @@ class ConsumerUiEvent:
     selection_identity: str = ""
     review_digest: str = ""
     config_draft: InstallationConfigDraft | None = None
+    #: The values the reviewed plan holds, as the form would show them (D-547).
+    edit_draft: InstallationConfigDraft | None = None
     registry_commit_subject: str = ""
     #: The artifact×harness pairs an install was prepared for, which 05 adopts while it has none.
     pairs: tuple[str, ...] = ()
@@ -649,6 +653,10 @@ class ConsumerUiEvent:
             or (
                 self.config_draft is not None
                 and not isinstance(self.config_draft, InstallationConfigDraft)
+            )
+            or (
+                self.edit_draft is not None
+                and not isinstance(self.edit_draft, InstallationConfigDraft)
             )
         ):
             raise ValueError("consumer UI event is invalid")
@@ -928,6 +936,9 @@ class ConsumerUiState:
     #: summary of the immutable plan.
     config_draft: InstallationConfigDraft = InstallationConfigDraft()
     config_form_active: bool = False
+    #: What the reviewed plan holds, as the form would show it: `[e]` opens the form on it, and
+    #: leaving the form without Continue goes back to it (D-547).
+    edit_draft: InstallationConfigDraft = InstallationConfigDraft()
     #: The text field being typed into since the cursor reached it. While it is, `d` is a letter
     #: of the value; once the cursor has moved, it resets a changed field to its default (§220).
     typed_row: str = ""
@@ -992,6 +1003,7 @@ class ConsumerUiState:
             or self.harness_column < 0
             or not isinstance(self.config_draft, InstallationConfigDraft)
             or not isinstance(self.config_form_active, bool)
+            or not isinstance(self.edit_draft, InstallationConfigDraft)
             or not isinstance(self.inputs_submitted, bool)
             or not isinstance(self.install_default, bool)
             or not _mismatches_valid(self.default_path_mismatches)
@@ -1380,6 +1392,24 @@ def _back(state: ConsumerUiState) -> tuple[ConsumerUiState, tuple[ConsumerUiComm
     # -- Installing, and Ready still asking to confirm. Leaving goes where Done does.
     if state.session.screen is ConsumerScreen.SUCCESS:
         return _navigate(state, ConsumerScreen.MARKETPLACE)
+    if _editing_values(state):
+        # D-547: the form `[e]` opened is left as it was entered, with nothing changed and the
+        # plan still valid. It returns to the screen it was opened from.
+        closed = replace(
+            state,
+            config_draft=state.edit_draft,
+            config_form_active=False,
+            typed_row="",
+            rows=(),
+            cursor=0,
+            quit_pending=False,
+        )
+        if state.session.history and state.session.history[-1] in _EDIT_ORIGINS:
+            session = state.session.back()
+            return replace(closed, session=session), (
+                ConsumerUiCommand(ConsumerUiCommandKind.LOAD_SCREEN, session.screen),
+            )
+        return closed, ()
     owner = _OWNING_DASHBOARD.get(state.session.screen)
     if owner is not None and owner in state.session.history:
         session = state.session.navigate(owner)
@@ -2247,6 +2277,8 @@ def _action_prepared(
         selection_identity=event.selection_identity or None,
         review_digest=event.review_digest,
     )
+    if action in (ConsumerActionKind.INSTALL, ConsumerActionKind.UPDATE):
+        state = replace(state, edit_draft=event.edit_draft or InstallationConfigDraft())
     if action is ConsumerActionKind.INSTALL and on_path and event.screen is not None:
         # §173.7: the Settings plan goes on to 07b or Ready; 05 only if it left a choice open.
         reviewed = replace(
@@ -2627,6 +2659,59 @@ def reduce_consumer_ui(
     return reduced, commands
 
 
+#: The screens `[e]` opens the form from by moving to 07; 07 and 16 hold the form themselves.
+_EDIT_ORIGINS = (ConsumerScreen.READY,)
+
+
+def _editing_values(state: ConsumerUiState) -> bool:
+    """The open form is `[e]`'s: a plan was reviewed, where the form before review has none."""
+
+    return (
+        state.config_form_active
+        and state.session.screen in _INPUT_FORMS
+        and state.session.review_digest is not None
+    )
+
+
+def edit_values_offered(state: ConsumerUiState) -> bool:
+    """`[e]` is offered where a reviewed plan's config values are shown and it holds some (D-547)."""
+
+    return (
+        not state.config_form_active
+        and state.session.review_digest is not None
+        and bool(state.edit_draft.fields)
+        and state.action in (ConsumerActionKind.INSTALL, ConsumerActionKind.UPDATE)
+        and state.session.screen in (*_INPUT_FORMS, *_EDIT_ORIGINS)
+    )
+
+
+def _edit_values(state: ConsumerUiState) -> tuple[ConsumerUiState, tuple[ConsumerUiCommand, ...]]:
+    if not edit_values_offered(state):
+        return state, ()
+    session = state.session
+    commands: tuple[ConsumerUiCommand, ...] = ()
+    if session.screen in _EDIT_ORIGINS:
+        # Pushed rather than navigated: a return to 07 already in the history would rewind past
+        # the screen the form was opened from, and Esc has to come back to it.
+        session = replace(
+            session,
+            screen=ConsumerScreen.REQUIRED_INPUTS,
+            history=(*session.history, session.screen),
+        )
+        commands = (ConsumerUiCommand(ConsumerUiCommandKind.LOAD_SCREEN, session.screen),)
+    return replace(
+        state,
+        session=session,
+        config_draft=state.edit_draft,
+        config_form_active=True,
+        typed_row="",
+        rows=(),
+        cursor=0,
+        help_visible=False,
+        quit_pending=False,
+    ), commands
+
+
 def _reduce(
     state: ConsumerUiState, event: ConsumerUiEvent
 ) -> tuple[ConsumerUiState, tuple[ConsumerUiCommand, ...]]:
@@ -2667,6 +2752,8 @@ def _reduce(
             session=replace(state.session, review_digest=None),
             quit_pending=False,
         ), ()
+    if event.kind is ConsumerUiEventKind.EDIT_VALUES:
+        return _edit_values(state)
     if event.kind is ConsumerUiEventKind.REQUEST_SECRET:
         if (
             state.session.screen is not ConsumerScreen.INSTALL_CREDENTIALS
@@ -3408,6 +3495,8 @@ def key_bindings(
         for binding in _SCREEN_BINDINGS.get(state.session.screen, ())
         if _binding_enabled(binding, state)
     ]
+    if edit_values_offered(state):
+        bindings.append(KeyBinding("e", "Edit values"))
     keys = {binding.key.lower() for binding in bindings}
     text_rows = _form_text_rows(state)
     typing = typing_text(state)
@@ -3686,6 +3775,9 @@ def key_event(
     ):
         # §172.6: a secret row is marked for the store to ask while installing; nothing is typed.
         return ConsumerUiEvent(ConsumerUiEventKind.REQUEST_SECRET, key=cursor or state.current_row)
+
+    if key == "e" and edit_values_offered(state):
+        return ConsumerUiEvent(ConsumerUiEventKind.EDIT_VALUES)
 
     if input_form_open(state):
         row = cursor or state.current_row

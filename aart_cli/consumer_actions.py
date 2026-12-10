@@ -537,6 +537,41 @@ def _per_artifact(views: tuple[InputView, ...], artifacts: dict[str, str]) -> tu
     return tuple(projected)
 
 
+def _plan_values(
+    prepared: PreparedConfiguredInstallation,
+) -> tuple[tuple[InputView, ...], InstallationConfigDraft]:
+    """The ordinary values a prepared plan holds, as the form draws and edits them (D-547).
+
+    One field per artifact and input, as 07 asks them (§172.4). A value the plan was given is
+    accepted as it stands; one it takes from the declared default is an untouched default, which
+    Continue accepts (D-546). Credentials are not here: they keep their provider's moment.
+    """
+
+    composition = prepared.draft.inputs
+    views = _per_artifact(
+        composition.views(),
+        {str(field.owner): artifact_answer_key(field.owner) for field in composition.fields},
+    )
+    config = tuple(item for item in views if isinstance(item, ConfigInputView))
+    order = {owner: index for index, owner in enumerate(dict.fromkeys(i.owner for i in config))}
+    # Within each artifact the required inputs come first (§187).
+    config = tuple(sorted(config, key=lambda item: (order[item.owner], not item.required)))
+    return config, InstallationConfigDraft(
+        tuple(
+            InstallationConfigField(
+                item.id,
+                item.current if item.current is not None else item.default or "",
+                item.validation,
+                accepted=item.current is not None,
+                owner=item.owner,
+                required=item.required,
+                default=item.default,
+            )
+            for item in config
+        )
+    )
+
+
 def _after_inputs(plan: ConsumerPlanView) -> ConsumerScreen:
     """Where a reviewed install goes once its form was submitted (D-380, §161.5, §209).
 
@@ -948,6 +983,8 @@ class LocalConsumerActions:
         self._install_command: ConsumerUiCommand | None = None
         #: The plan 07b redraws after each choice; it says what is asked, never a value.
         self._pending_plan: ConsumerPlanView | None = None
+        #: The config values that plan holds, as the form `[e]` opens draws them (D-547).
+        self._plan_inputs: tuple[InputView, ...] = ()
         #: What each 07b row answers: the references it fills, what the artifact says about the
         #: credential, and the provider that will keep it. References and guidance only.
         self._secret_rows: dict[
@@ -1313,6 +1350,8 @@ class LocalConsumerActions:
     ) -> CanonicalScreenSource:
         """The screens for the machine as it currently stands, plus whatever a flow is holding."""
 
+        if not installation_inputs and plan is not None and plan is self._pending_plan:
+            installation_inputs = self._plan_inputs
         if promotion_commit is None and self._promotion_transaction is not None:
             promotion_commit = project_maintainer_registry_commit(
                 self._promotion_transaction,
@@ -2958,6 +2997,8 @@ class LocalConsumerActions:
                 )
         self._pending_host = reviewed_host
         self._pending_plan = plan
+        plan_inputs, plan_values = _plan_values(reviewed)
+        self._plan_inputs = plan_inputs
         self._pending = _PendingInstall(
             reviewed,
             previous_receipts,
@@ -2974,6 +3015,7 @@ class LocalConsumerActions:
                 action=command.action,
                 pairs=pairs,
                 pair_scopes=pair_scopes,
+                edit_draft=plan_values,
                 semantic_identity=plan.semantic_identity,
                 selection_identity=plan.selection.semantic_identity,
                 review_digest=plan.review_digest,

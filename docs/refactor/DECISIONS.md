@@ -13746,3 +13746,26 @@ nothing about sharing a sign-in with the first, so a person learned of it only w
   list` lists installations by declared inputs too, so one that stored nothing is no longer
   missing; `set` selects from the same list and says it holds no value.
 - **Evidence.** `tests/config_values_tui_test.py`.
+
+## D-547 — `[e] Edit values` changes config values from every screen that shows them before installing
+
+§161.5 07, §172.4, §173.7 (approved plan of 2026-12-10, Michał, including 16; part 3 of 3).
+
+- **One key, one form.** On 07 as a summary, Ready, the Default path's screens that show the values,
+  and 16, once a plan was reviewed and holds a `kind: config` input, `[e] Edit values` opens the
+  form of 05 -> 07 filled with the plan's values. Reuses D-545/D-546's marks, toggles, `[d]` and
+  Continue accepting untouched defaults.
+- **The plan's values come with the plan.** The adapter projects them from the prepared
+  installation (`_plan_values`) and sends them on `ACTION_PREPARED` as `edit_draft`; the state
+  keeps them as `edit_draft`. `[e]` is a pure reducer step over that state, and the adapter keeps
+  the config views for the held plan so the form still draws after later redraws of the same plan.
+- **Continue is the existing branch.** It clears `review_digest`, `semantic_identity` and
+  `selection_identity` and sends `PREPARE_ACTION` with `config_answers`; no special case when
+  nothing changed. From Ready, the form is 07 pushed on the history (not navigated, which would
+  rewind past Ready), so Esc returns to Ready; on 07 and 16 Esc closes the form in place. Esc
+  restores the plan's values and touches nothing else, so the old plan stays valid.
+- **Not done.** Credentials keep their provider's moment. `[e]` is not on 07b, which shows no
+  config value.
+- **Evidence.** `tests/config_values_tui_test.py` (`EditValuesTest`, `EditValuesInstallTest`). The
+  real-install e2e modules could not run here: creating a Python environment fails in this sandbox
+  (`ensurepip`), which is unrelated to the change (B-297).

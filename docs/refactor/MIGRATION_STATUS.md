@@ -4,6 +4,11 @@ This file is a chronological evidence log, newest first. Earlier VERIFIED states
 contract tested then. Current obligations are in `NEXT.md`, `plan.json` and
 `INVARIANT_TRACEABILITY.md`; earlier sharing/path allowances are superseded by §169/D-332–D-335.
 
+**2026-12-10, CONFIG-VALUES part 3 (§172.4, D-547): config values can be changed from every screen that shows them before installing.**
+`[e] Edit values` on 07 as a summary, Ready, the Default path and 16 opens the form on the plan's
+values; Continue prepares the plan again with the new answers, Esc leaves it unchanged. Evidence:
+`tests/config_values_tui_test.py`; the real-install e2e modules fail here on `ensurepip` (B-297).
+
 **2026-12-10, CONFIG-VALUES part 2 (§172.4, D-546): screen 07 says what each value is and draws choices as options.**
 Form and summary mark default, changed and empty values; `choices` are option rows; `[d]` resets;
 Continue accepts untouched defaults. An input that stored nothing is said `(default)`, and

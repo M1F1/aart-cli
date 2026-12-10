@@ -45,7 +45,15 @@ from aart_cli.tui_consumer import (
     render_required_inputs,
 )
 from tests.artifact_installation_e2e_test import MANIFEST, SERVER_SOURCE
-from tests.config_values_test import CHOICES, NAME, SINGLE, TOOLS, _inputs, _setting
+from tests.config_values_test import (
+    AUTHORED_M365,
+    CHOICES,
+    NAME,
+    SINGLE,
+    TOOLS,
+    _inputs,
+    _setting,
+)
 from tests.configured_install_command_e2e_test import _environment
 from tests.consumer_application_e2e_test import _actions
 from tests.consumer_shell_test import screens
@@ -483,6 +491,290 @@ class ContinueTest(unittest.TestCase):
 
     def test_a_default_with_a_problem_blocks(self) -> None:
         self.assertFalse(_draft(_field("tenant", " x", default=" x")).ready)
+
+
+PLAN_DRAFT = _draft(
+    _field("tenant", "organizations", default="organizations"),
+    _field("client", "contoso.com", default="abc", accepted=True),
+    _field("chats", required=False),
+    _field("team", "blue", accepted=True),
+)
+PLAN_SOURCE = _source(*(view for view in VIEWS if view.id != "note"))
+
+
+def _reviewed(
+    screen: ConsumerScreen,
+    history: tuple[ConsumerScreen, ...],
+    *,
+    action: ConsumerActionKind = ConsumerActionKind.INSTALL,
+    draft: InstallationConfigDraft = PLAN_DRAFT,
+    default: bool = False,
+) -> ConsumerUiState:
+    """A screen showing the values of a plan that was reviewed, as the adapter left it."""
+
+    return ConsumerUiState(
+        ConsumerSession(
+            screen,
+            history=history,
+            semantic_identity="semantic",
+            selection_identity="selection",
+            review_digest="digest-1",
+        ),
+        selection=("company/mcp/github@1.0.0",),
+        targets=("claude",),
+        action=action,
+        edit_draft=draft,
+        install_default=default,
+    )
+
+
+def _drawn(state: ConsumerUiState) -> ConsumerUiState:
+    state, _ = reduce_consumer_ui(
+        state, ConsumerUiEvent(ConsumerUiEventKind.SET_ROWS, rows=PLAN_SOURCE.rows(state))
+    )
+    return state
+
+
+def _edit(state: ConsumerUiState) -> ConsumerUiState:
+    return _drawn(_press(_drawn(state), "e"))
+
+
+def _continue(state: ConsumerUiState):
+    state = _at(state, CONFIG_CONTINUE_ROW)
+    event = key_event("enter", state)
+    assert event is not None
+    return reduce_consumer_ui(state, event)
+
+
+def _retype_team(state: ConsumerUiState) -> ConsumerUiState:
+    state = _at(state, "team")
+    for _ in "blue":
+        state = _press(state, "backspace")
+    for letter in "red":
+        state = _press(state, letter)
+    return _press(state, "enter")
+
+
+class EditValuesTest(unittest.TestCase):
+    def test_07_as_a_summary_offers_the_form_with_the_plans_values(self) -> None:
+        state = _drawn(_reviewed(ConsumerScreen.REQUIRED_INPUTS, (ConsumerScreen.INSTALL_PATH,)))
+        self.assertIn("[e] Edit values", _legend(state))
+
+        state = _edit(state)
+
+        self.assertTrue(state.config_form_active)
+        self.assertEqual(state.config_draft, PLAN_DRAFT)
+        self.assertNotIn("[e] Edit values", _legend(state))
+        self.assertEqual(state.session.review_digest, "digest-1")
+        drawn = "\n".join(
+            render_installation_config_form(
+                PLAN_SOURCE.screens.installation_inputs, state.config_draft, state.current_row
+            )
+        )
+        self.assertIn("Tenant (tenant): organizations (default)", drawn)
+        self.assertIn("Client (client): contoso.com (changed, default: abc)", drawn)
+
+    def test_continue_prepares_again_with_the_new_answer(self) -> None:
+        state = _retype_team(_edit(_reviewed(ConsumerScreen.REQUIRED_INPUTS, ())))
+
+        state, commands = _continue(state)
+
+        [prepare, load] = commands
+        self.assertIs(prepare.kind, ConsumerUiCommandKind.PREPARE_ACTION)
+        self.assertIs(prepare.action, ConsumerActionKind.INSTALL)
+        self.assertIn(("team", "red"), prepare.config_answers)
+        self.assertIn(("tenant", "organizations"), prepare.config_answers)
+        self.assertEqual(prepare.targets, ("claude",))
+        self.assertIsNone(state.session.review_digest)
+        self.assertIsNone(state.session.semantic_identity)
+        self.assertIsNone(state.session.selection_identity)
+        self.assertFalse(state.config_form_active)
+        self.assertIs(load.kind, ConsumerUiCommandKind.LOAD_SCREEN)
+
+    def test_continue_with_nothing_changed_still_prepares_again(self) -> None:
+        state, commands = _continue(_edit(_reviewed(ConsumerScreen.REQUIRED_INPUTS, ())))
+
+        self.assertIs(commands[0].kind, ConsumerUiCommandKind.PREPARE_ACTION)
+        self.assertIsNone(state.session.review_digest)
+
+    def test_escape_changes_nothing_and_the_plan_stays_valid(self) -> None:
+        before = _reviewed(ConsumerScreen.REQUIRED_INPUTS, (ConsumerScreen.INSTALL_PATH,))
+        state = _retype_team(_edit(before))
+
+        state = _press(state, "escape")
+
+        self.assertFalse(state.config_form_active)
+        self.assertIs(state.session.screen, ConsumerScreen.REQUIRED_INPUTS)
+        self.assertEqual(state.session, before.session)
+        self.assertEqual(state.edit_draft, PLAN_DRAFT)
+        self.assertEqual(state.config_draft, PLAN_DRAFT)
+        self.assertIn("[e] Edit values", _legend(_drawn(state)))
+        # The form opens on the plan's values again, not on what was typed and left.
+        self.assertEqual(_edit(state).config_draft, PLAN_DRAFT)
+
+    def test_the_default_path_does_the_same_and_prepares_on_the_default_path(self) -> None:
+        history = (ConsumerScreen.MARKETPLACE, ConsumerScreen.INSTALL_PATH)
+        opened = _retype_team(
+            _edit(_reviewed(ConsumerScreen.REQUIRED_INPUTS, history, default=True))
+        )
+
+        state, commands = _continue(opened)
+
+        prepare = commands[0]
+        self.assertIs(prepare.kind, ConsumerUiCommandKind.PREPARE_ACTION)
+        self.assertTrue(prepare.default_path)
+        self.assertIn(("team", "red"), prepare.config_answers)
+        self.assertIsNone(state.session.review_digest)
+        self.assertIs(state.session.screen, ConsumerScreen.INSTALL_PATH)
+
+        left = _press(opened, "escape")
+        self.assertIs(left.session.screen, ConsumerScreen.REQUIRED_INPUTS)
+        self.assertEqual(left.session.review_digest, "digest-1")
+
+    def test_ready_offers_the_form_and_escape_returns_to_ready(self) -> None:
+        history = (
+            ConsumerScreen.MARKETPLACE,
+            ConsumerScreen.INSTALL_PATH,
+            ConsumerScreen.REQUIRED_INPUTS,
+        )
+        ready = _drawn(_reviewed(ConsumerScreen.READY, history, default=True))
+        self.assertIn("[e] Edit values", _legend(ready))
+
+        opened = _edit(ready)
+
+        self.assertIs(opened.session.screen, ConsumerScreen.REQUIRED_INPUTS)
+        self.assertTrue(opened.config_form_active)
+        self.assertEqual(opened.config_draft, PLAN_DRAFT)
+        left = _press(_retype_team(opened), "escape")
+        self.assertIs(left.session.screen, ConsumerScreen.READY)
+        self.assertEqual(left.session, ready.session)
+        self.assertFalse(left.config_form_active)
+
+        state, commands = _continue(_retype_team(opened))
+        prepare = commands[0]
+        self.assertIs(prepare.kind, ConsumerUiCommandKind.PREPARE_ACTION)
+        self.assertIn(("team", "red"), prepare.config_answers)
+        self.assertIsNone(state.session.review_digest)
+
+    def test_update_inputs_offers_the_form_and_prepares_the_update_again(self) -> None:
+        state = _drawn(
+            _reviewed(
+                ConsumerScreen.UPDATE_INPUTS,
+                (ConsumerScreen.UPDATES,),
+                action=ConsumerActionKind.UPDATE,
+            )
+        )
+        self.assertIn("[e] Edit values", _legend(state))
+        opened = _retype_team(_edit(state))
+        self.assertIs(opened.session.screen, ConsumerScreen.UPDATE_INPUTS)
+
+        left = _press(opened, "escape")
+        self.assertIs(left.session.screen, ConsumerScreen.UPDATE_INPUTS)
+        self.assertEqual(left.session, state.session)
+
+        done, commands = _continue(opened)
+        [prepare] = commands
+        self.assertIs(prepare.action, ConsumerActionKind.UPDATE)
+        self.assertIn(("team", "red"), prepare.config_answers)
+        self.assertIsNone(done.session.review_digest)
+
+    def test_nothing_to_edit_offers_no_key(self) -> None:
+        for screen in (
+            ConsumerScreen.REQUIRED_INPUTS,
+            ConsumerScreen.READY,
+            ConsumerScreen.UPDATE_INPUTS,
+        ):
+            with self.subTest(screen=screen):
+                state = _drawn(
+                    _reviewed(
+                        screen, (ConsumerScreen.MARKETPLACE,), draft=InstallationConfigDraft()
+                    )
+                )
+                self.assertNotIn("[e] Edit values", _legend(state))
+                self.assertIsNone(key_event("e", state))
+
+    def test_the_key_is_not_offered_before_a_plan_exists(self) -> None:
+        state = _reviewed(ConsumerScreen.REQUIRED_INPUTS, (ConsumerScreen.REVIEW_SELECTION,))
+        state = replace(state, session=replace(state.session, review_digest=None))
+
+        self.assertNotIn("[e] Edit values", _legend(state))
+        self.assertIsNone(key_event("e", state))
+
+    def test_the_letter_is_text_while_the_form_is_open(self) -> None:
+        state = _at(_edit(_reviewed(ConsumerScreen.REQUIRED_INPUTS, ())), "team")
+
+        state = _press(state, "e")
+
+        self.assertEqual(state.config_draft.value("team"), "bluee")
+
+
+class EditValuesInstallTest(unittest.TestCase):
+    def test_the_next_install_writes_the_new_value(self) -> None:
+        with _environment(authored=AUTHORED_M365) as env:
+            handler = _actions(env)
+            asked = handler.handle(_prepare())
+            form = asked.event.config_draft
+            assert form is not None
+            # Continue on the form takes the untouched defaults (D-546), and the plan is reviewed.
+            prepared = handler.handle(replace(_prepare(), config_answers=form.submit().answers))
+            assert prepared.event.review_digest, prepared.source.screens.notice
+            held = prepared.event.edit_draft
+            assert held is not None
+            self.assertEqual(
+                {item.id: item.value for item in held.fields},
+                {
+                    "tenant": "organizations",
+                    "client-id": "abc",
+                    "tools": "teams-read",
+                    "send-chats": "",
+                    "note": "",
+                },
+            )
+            state = _reviewed(
+                ConsumerScreen.REQUIRED_INPUTS,
+                (ConsumerScreen.INSTALL_PATH,),
+                draft=held,
+                default=True,
+            )
+            state = replace(state, selection=("company/mcp/github@1.5.0",))
+            source = CanonicalScreenSource(prepared.source.screens)
+            state, _ = reduce_consumer_ui(
+                state, ConsumerUiEvent(ConsumerUiEventKind.SET_ROWS, rows=source.rows(state))
+            )
+            state = _press(state, "e")
+            state, _ = reduce_consumer_ui(
+                state, ConsumerUiEvent(ConsumerUiEventKind.SET_ROWS, rows=source.rows(state))
+            )
+            state = _at(state, next(row for row in state.rows if row.endswith("tenant")))
+            for _ in "organizations":
+                state = _press(state, "backspace")
+            for letter in "contoso.com":
+                state = _press(state, letter)
+            state, commands = _continue(_press(state, "enter"))
+            prepare = commands[0]
+            self.assertTrue(any(value == "contoso.com" for _, value in prepare.config_answers))
+
+            again = handler.handle(replace(prepare, targets=("claude",), default_path=False))
+            assert again.event.review_digest, again.source.screens.notice
+            pending = handler._pending  # noqa: SLF001 - the held reviewed install is the subject
+            sources = pending.prepared.draft.inputs.sources  # type: ignore[union-attr]
+            self.assertEqual(
+                {item.source.value for item in sources if hasattr(item.source, "value")},
+                {"contoso.com", "abc", "teams-read"},
+            )
+            self.assertEqual(
+                {item.id: item.value for item in again.event.edit_draft.fields}["tenant"],
+                "contoso.com",
+            )
+            recorded = handler.handle(
+                ConsumerUiCommand(
+                    ConsumerUiCommandKind.EXECUTE_ACTION,
+                    action=ConsumerActionKind.INSTALL,
+                    review_digest=again.event.review_digest,
+                    targets=("claude",),
+                )
+            )
+            self.assertIs(recorded.event.kind, ConsumerUiEventKind.ACTION_RECORDED)
 
 
 if __name__ == "__main__":

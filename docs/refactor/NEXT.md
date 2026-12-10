@@ -1,6 +1,13 @@
 # AART Refactor — Next Work
 
-## Where the work is (2026-12-10, CONFIG-VALUES part 2)
+## Where the work is (2026-12-10, CONFIG-VALUES part 3)
+
+**CONFIG-VALUES part 3** (§161.5, §172.4, §173.7, D-547): `[e] Edit values` on 07 as a summary,
+Ready, the Default path and 16 opens the form on the plan's values; Continue prepares again, Esc
+changes nothing. Last part of the plan approved on 2026-12-10; not pushed. B-291 (narrowed) to B-297
+open. Evidence: `tests/config_values_tui_test.py`.
+
+## Where the work was (2026-12-10, CONFIG-VALUES part 2)
 
 **CONFIG-VALUES part 2** (§172.4, D-546): screen 07's form and summary and 16's form mark default,
 changed and empty values, draw `choices` as option rows, and offer `[d]` reset; Continue takes
