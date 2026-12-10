@@ -2844,6 +2844,7 @@ class LocalConsumerActions:
                             runtime_input.rule,
                             owner=artifact,
                             required=runtime_input.required,
+                            default=runtime_input.default,
                         )
                         # Within each artifact the required inputs come first (§187).
                         for (artifact, _), runtime_input in sorted(

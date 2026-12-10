@@ -30,7 +30,8 @@ __all__ = [
 class ArtifactConfigValue:
     artifact: str
     input: str
-    #: None where the installation holds nothing, which is said only with `empty_means`.
+    #: None where the installation holds nothing: it then runs with the default, or is empty,
+    #: which is said only with `empty_means`.
     value: str | None
     default: str | None
     empty_means: str | None
@@ -57,7 +58,7 @@ def installation_config_values(
             None,
         )
         empty_means = None if declared.guidance is None else declared.guidance.empty_means
-        if value is None and empty_means is None:
+        if value is None and declared.default is None and empty_means is None:
             continue
         artifact = artifact_answer_key(field.owner)
         found.setdefault((artifact, declared.id.value), []).append(

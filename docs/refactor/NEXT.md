@@ -1,6 +1,14 @@
 # AART Refactor — Next Work
 
-## Where the work is (2026-12-10, CONFIG-VALUES part 1)
+## Where the work is (2026-12-10, CONFIG-VALUES part 2)
+
+**CONFIG-VALUES part 2** (§172.4, D-546): screen 07's form and summary and 16's form mark default,
+changed and empty values, draw `choices` as option rows, and offer `[d]` reset; Continue takes
+untouched defaults; `consume inputs list` lists inputs that stored nothing. Not pushed. Next, as a
+separate run: part 3 (editing values after the review, `[e]`, also on 16). B-291 (narrowed) to
+B-296 open. Evidence: `tests/config_values_tui_test.py`.
+
+## Where the work was (2026-12-10, CONFIG-VALUES part 1)
 
 **CONFIG-VALUES** (§220, D-545, INV-346): a `kind: config` input may declare `choices` and
 `help.empty_means`; the CLI says whether each value is the default, changed or empty. Part 1 of

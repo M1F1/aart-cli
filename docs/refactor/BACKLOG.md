@@ -5594,11 +5594,10 @@ updated. Promotion: such a pair is reported and one receipt can be dropped witho
 
 ## B-291 — A value left empty at install cannot be set afterwards
 
-Status: **open**, noncritical (D-545, 2026-12-10). An optional input left empty is not written to
-the configuration file, so `consume inputs set` and the TUI's edit refuse it; `consume inputs
-list` shows it (when it declares `empty_means`) with no command. An installation whose inputs are
-all empty and which has no credential has no file and is not listed at all. Promotion: a user who
-wants to name `send-chats` after installing m365-mcp.
+Status: **open**, noncritical, narrowed (D-545, narrowed by D-546, 2026-12-10). Listing is done:
+`consume inputs list` shows every declared input of an installation, also one that stored nothing.
+Left: no value is written for an input left empty, so `consume inputs set` and the TUI's edit
+refuse it. Promotion: a user who wants to name `send-chats` after installing m365-mcp.
 
 ## B-292 — The install review's `inputs` merge artifacts that share an input id
 
@@ -5613,3 +5612,23 @@ Status: **open**, noncritical (found 2026-12-10 by reading the code, predates §
 reproduced). `--input ALIAS/KIND/NAME:INPUT=` reaches `ArtifactAnswer`, whose value check raises
 `ValueError` outside the command's refusal path. Promotion: any report; the fix is a refusal, or
 no answer for an optional input.
+
+## B-294 — Clearing an optional value on 07 does not say what will run
+
+Status: **open**, noncritical (found 2026-12-10 by reading the code, predates D-546, not
+reproduced). An emptied optional field sends no answer (§187). On update the held value is then
+retained, so the cleared value comes back; on install, an input with a default stores nothing,
+the summary then says `(default)`, and the row on the form had said it was empty. Promotion: a
+user who clears a value and finds it still set.
+
+## B-295 — Credentials and variables does not know about defaults or choices
+
+Status: **open**, noncritical (found 2026-12-10 during D-546). Screens 22 and 22a list only stored
+values, without `(default)` marks, and 22c takes typed text for an input with `choices` (the check
+refuses an outside value). Promotion: with part 3 of the config-values plan.
+
+## B-296 — Bare `pytest` cannot import `aart_cli`
+
+Status: **open**, noncritical (found 2026-12-10). `pyproject.toml` sets no pytest `pythonpath`, so
+the `pytest` command fails to collect with `No module named 'aart_cli'`; `python -m pytest` and the
+repository's unittest gates work. Promotion: a gate or contributor that runs bare `pytest`.

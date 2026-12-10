@@ -8854,6 +8854,9 @@ and secure prompts, including four separate input sets when four harnesses are s
 for one operation: §172.3 and §172.5 ask once per artifact and write a separate copy for each of
 its new installations.
 
+**Amended 2026-12-10 by D-546 (§220):** the form and the summary say what each value is, and an
+input with `choices` is drawn as its options. §172.4 describes the rows.
+
 ### 08 Remediation — folded into 09
 
 There is no separate Remediation screen. The material changes aart-cli will make to satisfy the
@@ -11078,6 +11081,29 @@ artifact or from an existing installation that is a different owner. There is no
 and later operations never propagate a value. Defaults declared by the artifact are pre-filled as
 before. An input left at its declared default is an answer, not a skip.
 
+**Amended 2026-12-10 by D-546.** The rows of 07, and of the same form on 16:
+
+- **What a value is**, in §220's words, on the form and on the summary:
+  `organizations (default)`; `contoso.com (changed, default: organizations)`;
+  `(empty: <empty_means>)` where it is empty and the artifact says what that means. A value with
+  neither is shown in brackets, `[value]` or `[]`, as before. On the summary an input nobody
+  answered shows its default as `(default)`.
+- **Continue** accepts every field the person did not touch and whose value is its default. A
+  touched value, or a kept one that is not the default, is accepted by Enter. A required field with
+  no value and no default blocks, and so does a value with a problem. A default is not sent as an
+  answer before the form is submitted.
+- **Reset to default.** On a changed field that has a default, `[d] Reset to default` restores it,
+  and the field is untouched again. While a text field is being typed into, `d` is a letter of the
+  value; the key is offered once the cursor has left the field and come back.
+- **Choices.** An input with `choices` has its label and value on one line and one row per option
+  under it, in manifest order: `[x]`/`[ ]` when `multiple`, `(•)`/`( )` when not. Up and Down move
+  between options as between rows; Space toggles or selects; Enter accepts the field and goes past
+  its options. Nothing can be typed into it. The value is the chosen options in manifest order,
+  comma-joined. A single choice is never cleared, and one with nothing selected blocks Continue,
+  an optional one too; Set later still passes it.
+
+Credentials are unchanged.
+
 ## 172.5 07a Scope
 
 There is one row for each artifact and harness pair. The scopes offered for a pair are the ones
@@ -13286,8 +13312,8 @@ before its files are removed; a failed `logout` is reported and does not undo or
 
 Approved 2026-12-10, from installing m365-mcp: a default looked like something to fill in, an empty
 value had no words although the artifact gives it a meaning, and `tools` accepted two names nobody
-was told. This amends the author contract and the CLI. How the TUI draws and edits these is not
-part of this section yet.
+was told. This amends the author contract and the CLI. How screen 07 and 16's form draw these is
+in §172.4 (D-546); editing them after the review is not specified yet.
 
 - **Declared.** A `kind: config` input may declare `choices` and `help.empty_means`:
 
@@ -13335,6 +13361,12 @@ part of this section yet.
   `AART_NOT_SET` is shown as it is. A value with options is shown comma-joined. In JSON each
   configuration value gains `default` (a string or null) and `is_default`, and `empty_means` when
   declared. Credentials are unchanged.
+- **Nothing stored is the default** (D-546). An input an installation holds no value for runs its
+  default: it is said `(default)` and its `is_default` is true, also where `current` is null.
+  `consume inputs list` lists every declared configuration input of an installation, including one
+  that stored none: the stored value, else the default marked `(default)`, else empty, with
+  `(empty: <empty_means>)` when declared and `(empty)` otherwise. `set` still changes only a
+  stored value.
 
 **INV-346 — A value outside the declared options is never stored.** For an input that declares
 `choices`, every value aart-cli writes to a configuration file is made of those options, in the

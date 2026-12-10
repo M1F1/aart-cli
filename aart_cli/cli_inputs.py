@@ -30,10 +30,10 @@ from .application.credentials_and_variables import (
     InstallationSelector,
     credential_setting,
     credential_state,
-    empty_inputs,
     installation_inputs,
     installation_parts,
     select_installations,
+    unstored_inputs,
 )
 from .commands._artifact_account import installation_sign_ins
 from .consumer_actions import LocalConsumerActions
@@ -155,7 +155,8 @@ def _one_installation(request: Request, actions: LocalConsumerActions) -> Instal
     selector = InstallationSelector(
         coordinate, request.profiles[0] if request.profiles else "", request.inputs_scope or ""
     )
-    chosen = select_installations(actions.source().screens.user_input_artifacts(), selector)
+    keys = _installations(actions, actions.declared_config_inputs())
+    chosen = select_installations(keys, selector)
     if not chosen:
         raise _Refusal(
             f"no installation of {coordinate} with inputs matches",
@@ -181,16 +182,32 @@ def _empty_means(declared: ConfigInput) -> str | None:
     return None if declared.guidance is None else declared.guidance.empty_means
 
 
-def _value_facts(declared: ConfigInput | None, value: str | None) -> dict[str, object]:
-    """§220's JSON facts about one value; none where the declaration cannot be read."""
+def _value_facts(
+    declared: ConfigInput | None, value: str | None, *, known: bool = True
+) -> dict[str, object]:
+    """§220's JSON facts about one value; none where the declaration cannot be read.
+
+    `known` is False where the file could not be read, so no value is not "nothing stored".
+    """
 
     if declared is None:
         return {}
-    return config_value_data(value, declared.default, _empty_means(declared))
+    facts = config_value_data(value, declared.default, _empty_means(declared))
+    return facts if known else {**facts, "is_default": False}
+
+
+def _installations(
+    actions: LocalConsumerActions, declarations: dict[str, tuple[ConfigInput, ...]]
+) -> tuple[str, ...]:
+    """Every installation with a stored value, a credential or a declared input to run with."""
+
+    declaring = {key for key, items in declarations.items() if items}
+    return tuple(sorted(declaring | set(actions.source().screens.user_input_artifacts())))
 
 
 def _list(request: Request, actions: LocalConsumerActions) -> int:
-    keys = actions.source().screens.user_input_artifacts()
+    declarations = actions.declared_config_inputs()
+    keys = _installations(actions, declarations)
     named = {
         key
         for name in request.names or ("",)
@@ -202,12 +219,11 @@ def _list(request: Request, actions: LocalConsumerActions) -> int:
     documents: list[dict[str, object]] = []
     lines: list[str] = []
     signed = _sign_ins(request, frozenset(named))
-    declarations = actions.declared_config_inputs()
     for key in (item for item in keys if item in named):
         inputs = _inputs(actions, key)
         declared = {item.id.value: item for item in declarations.get(key, ())}
         files = actions.source().screens.configurations_for(key)
-        empty = empty_inputs(declarations.get(key, ()), files)
+        unstored = unstored_inputs(declarations.get(key, ()), files)
         documents.append(
             {
                 "installation": key,
@@ -225,23 +241,27 @@ def _list(request: Request, actions: LocalConsumerActions) -> int:
                             "path": item.path,
                             "state": item.state,
                             "command": _command("set", key, f"{item.input}=VALUE"),
-                            **_value_facts(declared.get(item.input), item.value),
+                            **_value_facts(
+                                declared.get(item.input),
+                                item.value,
+                                known=item.state not in {"missing", "unreadable"},
+                            ),
                         }
                         for item in inputs.configuration
                     ),
-                    # §220: left empty at install, and listed for what that means. No command:
+                    # §220: nothing stored, so it runs its default or is empty. No command:
                     # `set` changes only a value the installation already holds.
                     *(
                         {
                             "input": item.id.value,
-                            "value": None,
+                            "value": item.default,
                             "placeholder": False,
                             "path": files[0].path if files else None,
                             "state": files[0].state if files else None,
                             "command": None,
                             **_value_facts(item, None),
                         }
-                        for item in empty
+                        for item in unstored
                     ),
                 ],
                 "credentials": [
@@ -276,10 +296,9 @@ def _list(request: Request, actions: LocalConsumerActions) -> int:
             lines.append(f"  {value.input} = {shown}")
             if value.placeholder or value.value is None:
                 lines.append(f"    set it: {_command('set', key, f'{value.input}=VALUE')}")
-        for item in empty:
-            lines.append(
-                f"  {item.id.value} = {config_value_text(None, item.default, _empty_means(item))}"
-            )
+        for item in unstored:
+            said = config_value_text(None, item.default, _empty_means(item))
+            lines.append(f"  {item.id.value} = {said or '(empty)'}")
         for view in inputs.credentials:
             lines.append(
                 f"  {view.input}: {credential_state(view)}"

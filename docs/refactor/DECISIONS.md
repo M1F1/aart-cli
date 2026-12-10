@@ -13722,3 +13722,27 @@ nothing about sharing a sign-in with the first, so a person learned of it only w
 - **Skeleton.** `author init` names the new fields in a fourth example input.
 - **Not done.** TUI display (part 2) and TUI editing after review (part 3).
 - **Evidence.** `tests/config_values_test.py`.
+
+## D-546 — Screen 07 says what each value is, draws choices as options, and Continue takes defaults
+
+§172.4, §220 (approved plan of 2026-12-10, Michał; part 2 of 3).
+
+- **Continue takes untouched defaults** (maintainer). A field is `answered` when Enter accepted it,
+  or when it is untouched and equals its default. Continue marks those accepted
+  (`InstallationConfigDraft.submit`). `answers` stays what was accepted: a preparation made before
+  the form is on screen sends `answers`, and sending defaults there made the plan complete, so the
+  form never opened.
+- **`d` and typing.** Text fields take every printable key, so a bare `d` binding would make a
+  value holding a `d` untypable once it differed from the default. While a text field is being
+  typed into (`typed_row`), `d` is text; after the cursor moves it resets. On an option row it
+  always resets. The legend shows `[d]` exactly when it would reset.
+- **A single choice with nothing selected** blocks Continue even when optional, because it is
+  never left without an option. Set later passes it, so nothing blocks the install.
+- **Toggling is an edit**, as typing is: Enter accepts it, even when the result equals the
+  default. `[d]` makes the field untouched again.
+- **Row order.** The cursor now walks the fields in the order they are drawn (required first); it
+  walked them in input-id order.
+- **Part 1 fixes.** `is_default_value` treats no stored value as the default. `consume inputs
+  list` lists installations by declared inputs too, so one that stored nothing is no longer
+  missing; `set` selects from the same list and says it holds no value.
+- **Evidence.** `tests/config_values_tui_test.py`.

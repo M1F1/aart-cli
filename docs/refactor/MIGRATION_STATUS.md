@@ -4,6 +4,12 @@ This file is a chronological evidence log, newest first. Earlier VERIFIED states
 contract tested then. Current obligations are in `NEXT.md`, `plan.json` and
 `INVARIANT_TRACEABILITY.md`; earlier sharing/path allowances are superseded by §169/D-332–D-335.
 
+**2026-12-10, CONFIG-VALUES part 2 (§172.4, D-546): screen 07 says what each value is and draws choices as options.**
+Form and summary mark default, changed and empty values; `choices` are option rows; `[d]` resets;
+Continue accepts untouched defaults. An input that stored nothing is said `(default)`, and
+`consume inputs list` lists every declared input (B-291 narrowed to setting one). Evidence:
+`tests/config_values_tui_test.py`.
+
 **2026-12-10, CONFIG-VALUES part 1 (§220, D-545, INV-346): configuration values may be chosen from options, and the CLI says what each is.**
 Manifests may declare `choices` and `help.empty_means` (needs 0.35; the unknown-field refusal now
 says so). One check refuses an outside value in install answers, `consume inputs set` and the TUI

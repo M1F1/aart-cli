@@ -153,25 +153,19 @@ def installation_inputs(
     return InstallationInputs(key, values, credentials, documentation)
 
 
-def empty_inputs(
+def unstored_inputs(
     declared: tuple[ConfigInput, ...], configurations: tuple[ConfigurationFileView, ...]
 ) -> tuple[ConfigInput, ...]:
-    """The inputs left empty that the artifact gives a meaning to being empty (§220).
+    """The declared inputs no configuration file holds: each runs its default, or is empty (§220).
 
     None where a file is missing or unreadable: what it holds is not known, so nothing about it is
-    called empty.
+    called a default or empty.
     """
 
     if any(file.state in {"missing", "unreadable"} for file in configurations):
         return ()
-    held = {name for file in configurations for name, _ in file.values}
-    return tuple(
-        item
-        for item in declared
-        if item.id.value not in held
-        and item.guidance is not None
-        and item.guidance.empty_means is not None
-    )
+    held = set(configuration_identifiers(configurations))
+    return tuple(item for item in declared if item.id.value not in held)
 
 
 def credential_state(view: CredentialRecordView) -> str:
@@ -209,8 +203,8 @@ __all__ = [
     "configuration_identifiers",
     "credential_setting",
     "credential_state",
-    "empty_inputs",
     "installation_inputs",
     "installation_parts",
     "select_installations",
+    "unstored_inputs",
 ]

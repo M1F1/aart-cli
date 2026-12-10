@@ -397,7 +397,8 @@ class InputsCommandTest(unittest.TestCase):
             self.assertIn("tenant = contoso.com (changed, default: organizations)\n", text)
             self.assertIn("tools = teams-read (default)\n", text)
             self.assertIn("send-chats = (empty: no chat)\n", text)
-            self.assertNotIn("note", text)
+            # Every declared input is listed, one with nothing to say about it too.
+            self.assertIn("note = (empty)\n", text)
 
             code, out = _inputs(env, "list")
             [installation] = json.loads(out)["installations"]

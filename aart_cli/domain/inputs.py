@@ -409,7 +409,9 @@ def normalize_config_value(rule: InputValidation | InputChoices | None, value: s
 
 
 def is_default_value(value: str | None, default: str | None) -> bool:
-    return default is not None and value == default
+    """Whether the installation runs with the default: it holds that, or nothing at all."""
+
+    return default is not None and (value is None or value == default)
 
 
 def config_value_text(
@@ -417,10 +419,13 @@ def config_value_text(
 ) -> str | None:
     """What one configuration value is, in words (§220).
 
-    None where nothing is held and the artifact gives empty no meaning: the caller says what it
-    said before. The `AART_NOT_SET` placeholder is not an answer, so it is not compared.
+    A `value` of None is one nobody stored, so the default is what runs; "" is empty. None where
+    nothing is held and the artifact gives empty no meaning: the caller says what it said
+    before. The `AART_NOT_SET` placeholder is not an answer, so it is not compared.
     """
 
+    if value is None:
+        value = default
     if not value:
         return None if empty_means is None else f"(empty: {empty_means})"
     if default is None or is_skipped_value(value):

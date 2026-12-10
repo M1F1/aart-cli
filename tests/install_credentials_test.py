@@ -262,7 +262,7 @@ class ScopeComesBeforeConfigurationE2ETest(BothBackendsMeasured):
         last_form = next(
             frame for frame in reversed(terminal.frames) if "/ Required Inputs" in frame[0]
         )
-        self.assertIn("[platform-team]", "\n".join(last_form))
+        self.assertIn("platform-team (changed, default: acme)", "\n".join(last_form))
         chosen = next(
             index
             for index, frame in enumerate(terminal.frames)
