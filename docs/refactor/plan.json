@@ -2474,7 +2474,12 @@
         },
         {
           "id": "5",
-          "title": "Review and PR (owner); B-283 consume update payload; B-284..B-286",
+          "title": "Enterprise-test findings: empty folders after uninstall (D-541, B-287); shared sign-in said at install and setup (D-542); OpenCode sessions documented",
+          "status": "done"
+        },
+        {
+          "id": "6",
+          "title": "Review and PR (owner); B-283 consume update payload; B-284..B-287",
           "status": "pending"
         }
       ]

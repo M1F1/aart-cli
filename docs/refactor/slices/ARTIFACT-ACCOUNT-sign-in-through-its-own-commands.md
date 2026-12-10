@@ -117,3 +117,41 @@ project for `claude` and `opencode`, then `aart-cli consume mcp test --all --har
 (NOT CONFIGURED), `aart-cli consume setup lab/mcp/m365-mcp --profile claude --yes` on a terminal
 (device code), `mcp test` again (PASS), `doctor`, and `consume uninstall ... --profile claude`
 (sign-in kept: opencode remains) then `--profile opencode` (signed out).
+
+## Findings of the m365-mcp enterprise test (2026-12-10)
+
+Every row of the enterprise test with m365-mcp passed; three findings were addressed on the branch.
+
+1. **Uninstall left empty folders** (`~/.config/opencode/aart-cli/mcp/lab/`, `.opencode/aart-cli/mcp/lab/`
+   and a near-empty `opencode.json`). Reproduced on origin/main (0.33) with an MCP that declares no
+   account, so a pre-existing defect: fixed in its own commit, D-541 (§169.3 amended). After
+   removing an installation's tree, the empty `<alias>/`, `<kind>/` and `aart-cli/` above it go;
+   the harness's own directory and a `{}` settings file stay, backlogged as B-287 because deleting
+   them needs to know aart-cli created them. Evidence: `tests/managed_tree_pruning_test.py`
+   (property over generated roots, other shapes refused, public install/uninstall at project and
+   user scope for opencode, a person's file and a directory made beforehand kept). Targeted
+   mutations P1 (pruning not called) and P2 (`rmdir` -> `rmtree`) killed; `managed_parents`
+   26 mutmut mutants, 25 killed, 1 equivalent (`parts[-3:]` -> `parts[-4:]` adds `aart-cli`, which
+   matches the component pattern).
+2. **Install and setup said nothing about a shared sign-in.** D-542 (§219 amended): the review and
+   the result say `Sign-in shared with <installation>: <state>` for each other installation of the
+   artifact, from its `status` (exit code only), with the JSON field `shared_sign_in`. Evidence:
+   `SharedSignInTest` (pure, with a property) and three e2e tests plus the characterization of an
+   artifact without an account.
+
+   | id | mutation | killed by |
+   |---|---|---|
+   | S1 | install result drops `shared_sign_in` | `test_install_names_the_installation_whose_sign_in_it_shares` |
+   | S2 | install review drops the line | same |
+   | S3 | setup drops `shared_sign_in` | `test_setup_names_the_installation_whose_sign_in_it_shares` |
+   | S4 | the line says the summary, not the state | install test |
+   | S5 | subjects are the installs that keep no sign-in | install test |
+   | S6 | a reinstall at the same key counts as another installation | `test_install_says_nothing_when_no_other_installation_shares_it` |
+   | S7 | setup drops the line | setup test |
+
+   `shared_sign_ins`, `_unversioned`, `shared_artifact`: 19 mutmut mutants, 18 killed, 1 equivalent
+   (`partition("@")` -> `rpartition("@")` on a coordinate with one `@`). A setup with a recipe and
+   an account goes through the same `setup_sign_in_report` as the sign-in-only setup the tests run.
+3. **Open OpenCode sessions** pick up a user-scope installation at once and lose it at uninstall:
+   expected harness behaviour, said in §219 and the authoring guide; no code.
+

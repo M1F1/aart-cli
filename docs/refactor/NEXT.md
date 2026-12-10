@@ -4,7 +4,8 @@
 
 **ARTIFACT-ACCOUNT** (§219, D-537 to D-540): an MCP that keeps its own sign-in (m365-mcp) declares
 `account` commands; aart-cli drives `status`/`login`/`logout` through the installed launcher and
-reads only exit codes. Branch `feat/artifact-managed-account` (worktree
+reads only exit codes; after the m365-mcp enterprise test, D-541 (no empty folders after uninstall)
+and D-542 (install and setup say who shares the sign-in), B-287 open. Branch `feat/artifact-managed-account` (worktree
 `/Users/mifi/code/aart-cli-artifact-account`), not pushed; the owner reviews and opens the PR.
 m365-mcp's maintainer adds the `account` block and the exit codes its SPEC promises. Next: B-283
 (`consume update` reports success with the old payload; a pinned MCP cannot be updated), then

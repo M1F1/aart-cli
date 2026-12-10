@@ -13618,3 +13618,34 @@ scope and uninstalling both left `.opencode/aart-cli/mcp/<alias>/` and
   other shapes, and public install/uninstall at both scopes for opencode (nothing of `aart-cli/`
   left; harness directories kept; a person's file keeps `aart-cli/`; a directory made beforehand
   stays).
+
+## D-542 — Install and setup say which installation shares the sign-in
+
+§219 amended. Found by the m365-mcp enterprise test of ARTIFACT-ACCOUNT: uninstall said "Sign-in
+kept for ...", but installing or setting up a second installation of the same artifact said
+nothing about sharing a sign-in with the first, so a person learned of it only when removing one.
+
+- **What is said.** When an install (or update) creates, or a setup acts on, an installation whose
+  artifact keeps its own sign-in, and another installation of the same artifact (`kind/name`, from
+  any Registry, as INV-345 counts them) is on the machine, the review and the result add
+  `Sign-in shared with <installation>: <state>` per other installation, and the JSON payload
+  `shared_sign_in` with each one's sign-in view (§219's fields). The state is that installation's
+  own `status`, read by exit code only (INV-344).
+- **Which installation is "another".** `shared_sign_ins` (pure, `application/artifact_account.py`)
+  compares installation keys without their version, so updating an installation in place is not
+  sharing with itself, and a second harness, scope or project is.
+- **Which installs it applies to.** An installation being created keeps its own sign-in exactly when
+  its launch contract forwards its arguments, which §219 gives only to account-declaring
+  artifacts; the other installations are found through their receipts' content, as `status` finds
+  them. With no subject or no other installation nothing is said and no `status` runs.
+- **Not part of the plan.** The line reports the machine now, like documentation links; the review
+  digest does not cover it, so a sign-in that changes between review and `--yes` refuses nothing.
+- **Setup.** One helper (`setup_sign_in_report`) gives every setup path its `sign_in` and
+  `shared_sign_in` fields, so a setup with a recipe and one with only a sign-in say the same.
+- **Also recorded (no code).** An open OpenCode session picks up a user-scope installation at once
+  and loses it at uninstall; §219 and the authoring guide say so as expected harness behaviour.
+- **Evidence.** `tests/artifact_account_test.py::SharedSignInTest` (examples and a property: only
+  installed keys of a subject's artifact, never a subject at any version, and all of those);
+  `tests/artifact_account_e2e_test.py` (install review, text and `--yes`; setup review, text and
+  `--yes`; a first install and a reinstall say nothing and run no `status`; an artifact without an
+  account never gets the field). Targeted mutations S1 to S7 killed.

@@ -13204,7 +13204,8 @@ changes nothing. An uninstall leaves no list or object it emptied, except one ho
 
 # 219. An MCP that keeps its own sign-in is driven through its own commands
 
-(Owner request, 2026-12-09, on a brief from m365-mcp: D-537, D-538, D-539, D-540.)
+(Owner request, 2026-12-09, on a brief from m365-mcp: D-537, D-538, D-539, D-540; amended
+2026-12-10 by D-542 after the m365-mcp enterprise test.)
 
 Some MCP servers sign a person in themselves: m365-mcp runs a device-code OAuth and keeps the
 tokens in the login Keychain, refreshing them on its own. That token is no credential input (§172):
@@ -13258,6 +13259,17 @@ is how its own sign-in is driven, and aart-cli drives it.
   keeps it. The review lists the sign-out, and its digest covers it; with none, the review and its
   digest are as before. A failed `logout` does not stop the removal: it is reported with the command
   that failed and the note that the sign-in may remain where the artifact keeps it.
+- **A shared sign-in is said.** Installing or setting up such an installation while another
+  installation of the same artifact (kind and name, from any Registry) is on this machine says so,
+  in the review and in the result, in the uninstall's style, with that installation's `status`:
+  `Sign-in shared with lab/mcp/m365-mcp@1.0.0 · opencode · user: signed in`. The same installation
+  at another version is not another one. The line is no part of the plan, so a review digest does
+  not cover it; with no other installation nothing is said and no `status` runs. (D-542,
+  2026-12-10.)
+- **A harness's open sessions.** A harness reads its configuration when it chooses to: an open
+  OpenCode session picks up a user-scope installation as soon as it is installed and loses it at
+  uninstall, without a restart. That is the harness's behaviour, expected, and nothing aart-cli
+  waits for or warns about.
 - **Not changed.** Credential inputs (§172) and their deletion on uninstall (§208), telemetry, and
   every artifact that declares no account.
 

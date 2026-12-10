@@ -165,5 +165,10 @@ account name for a person running it by hand.
 With the block, `consume mcp test` reports *not signed in* as `NOT CONFIGURED` without starting the
 server, `consume setup <artifact> --profile <harness> --yes` runs `login` on a terminal, doctor and
 `consume status` show the sign-in, and `consume uninstall` runs `logout` before removing the files,
-unless another installation of the same artifact remains. See
+unless another installation of the same artifact remains. Installing or setting up a second
+installation of the artifact (another harness or scope) says that it shares the first one's
+sign-in, and that one's state.
+
+An open OpenCode session picks up a user-scope installation as soon as it is installed and loses it
+at uninstall, without a restart; that is OpenCode reading its configuration, and expected. See
 [Product Specification §219](../product-specification/PRODUCT_SPECIFICATION.md#219-an-mcp-that-keeps-its-own-sign-in-is-driven-through-its-own-commands).
