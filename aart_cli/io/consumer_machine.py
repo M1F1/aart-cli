@@ -59,7 +59,7 @@ from aart_cli.domain.harness import (
     settings_files,
 )
 from aart_cli.domain.identifiers import ArtifactCoordinate
-from aart_cli.domain.installation_owner import installation_key
+from aart_cli.domain.installation_owner import installation_key, owner_in_view
 from aart_cli.domain.receipts import (
     InstallationReceipt,
     InstalledRecord,
@@ -187,6 +187,10 @@ def _targets_scope_and_profile(
 
     receipt = record.receipt
     if isinstance(receipt, InstallationReceipt):
+        # Where it was installed decides, not only the scope: another project's installation of
+        # the same artifact is not this project's (§169.3).
+        if not owner_in_view(receipt.owner, scope=scope, root=harness_root):
+            return False
         return any(
             registration.target.scope is scope
             and (not profiles or registration.target.harness in profiles)

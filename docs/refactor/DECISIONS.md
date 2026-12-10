@@ -13649,3 +13649,25 @@ nothing about sharing a sign-in with the first, so a person learned of it only w
   `tests/artifact_account_e2e_test.py` (install review, text and `--yes`; setup review, text and
   `--yes`; a first install and a reinstall say nothing and run no `status`; an artifact without an
   account never gets the field). Targeted mutations S1 to S7 killed.
+
+## D-543 — A view of one root holds only the installations installed at that root
+
+- **Defect.** `_targets_scope_and_profile` compared only scope and harness for an
+  `InstallationReceipt`, so `read_installed_inspections(..., harness_root=B, scope=PROJECT)` held
+  every project's installation. `consume uninstall --project B` removed, planned a sign-out for and
+  reported project A as well; `status`, `update` and `doctor --repair` read the same set.
+- **Decision.** For an `InstallationReceipt` the receipt's owner decides: the installation is in the
+  view only when `owner.scope` is the requested scope and `owner.root` the requested root (the
+  project directory, or the home for user scope). The rule is the pure `owner_in_view` in
+  `domain/installation_owner.py`; a receipt with no owner is in no root-scoped view. Older
+  `deliveries`/`merges` receipts already compared destinations under the root and are unchanged.
+- **Sign-in (§219 / D-540).** Uninstall of B now sees A as another installation of the artifact, so
+  the sign-in is kept and the review says "Sign-in kept for ... project B: ... project A may use it
+  and stays installed". A sole installation is still signed out.
+- **Review.** Each removal line names the installation (harness, scope, project) through
+  `describe_installation`; the JSON items gain an `installation` key beside `key`.
+- **Doctor.** The report read no scope and measured every installation under the project root. It
+  now reads the requested scope and root as `status` does, so user-scope installations are listed
+  by `doctor --scope user`, as `doctor --repair` already behaved.
+- **Evidence.** `tests/installation_scope_isolation_test.py`; disabling the owner check turns six of
+  its eight tests red.

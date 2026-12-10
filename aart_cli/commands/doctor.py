@@ -771,10 +771,14 @@ def run(request: Request) -> int:
             user_home=user_home,
             credential_providers=providers,
         )
+    # The requested scope and root only: another project's installation is measured under its
+    # own root, never this one, so reading it here reported it missing (§169.3).
+    scope = Scope(request.scope)
     inspected = read_installed_inspections(
         state_root=os.path.join(runtime.value.paths.data_root, "state"),
-        harness_root=project_root,
+        harness_root=project_root if scope is Scope.PROJECT else user_home,
         credential_providers=providers,
+        scope=scope,
     )
     if isinstance(inspected, Err):
         return _emit_error(request, inspected)

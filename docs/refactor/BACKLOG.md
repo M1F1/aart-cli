@@ -5569,3 +5569,10 @@ know that aart-cli created it (no record says so today) and that the harness doe
 file; deleting a person's configuration file is worse than leaving an empty one. Promotion: a
 receipt that records the settings file and directory as created by the install, and a measured
 rule per harness that an empty file may go.
+
+## B-288 — Unscoped whole-machine reads are measured under one root
+
+Status: **open**, noncritical (D-543). `read_installed_inspections` with `scope=None` and no
+`scope_roots` measures every installation, whatever its project, under the one `harness_root`; only
+the TUI path passes `scope_roots`. No CLI caller does this now, but the signature allows it.
+Promotion: require `scope_roots` when `scope` is `None`.

@@ -52,6 +52,7 @@ __all__ = [
     "installation_owner_to_data",
     "installed_name",
     "installed_names",
+    "owner_in_view",
 ]
 
 #: The composed name could not be a name the harness would discover. Refused rather than shortened.
@@ -209,6 +210,18 @@ def installation_key(coordinate: object, owner: InstallationOwner | None) -> str
     if not isinstance(owner, InstallationOwner):
         raise ValueError("an installation key needs an installation owner")
     return compose_installation_key(coordinate, owner.label, owner.scope.value, owner.root)
+
+
+def owner_in_view(owner: InstallationOwner | None, *, scope: Scope, root: str) -> bool:
+    """Whether an installation belongs to the view of one scope at one concrete root.
+
+    An installation is where it was installed (§169.3): the project directory for `project`
+    scope, the home for `user` scope. Two projects holding the same artifact are two
+    installations, and a view of one never holds the other. A receipt that names no owner
+    cannot say where it is, so it belongs to no root-scoped view.
+    """
+
+    return owner is not None and owner.scope is scope and owner.root == root
 
 
 def describe_installation(key: str) -> str:
