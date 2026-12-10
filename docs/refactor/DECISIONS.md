@@ -13666,7 +13666,7 @@ nothing about sharing a sign-in with the first, so a person learned of it only w
   and stays installed". A sole installation is still signed out.
 - **Review.** Each removal line names the installation (harness, scope, project) through
   `describe_installation`; the JSON items gain an `installation` key beside `key`.
-- **Doctor.** The report read no scope and measured every installation under the project root. It
+- **Doctor (amended by D-549).** The report read no scope and measured every installation under the project root. It
   now reads the requested scope and root as `status` does, so user-scope installations are listed
   by `doctor --scope user`, as `doctor --repair` already behaved.
 - **Evidence.** `tests/installation_scope_isolation_test.py`; disabling the owner check turns six of
@@ -13787,3 +13787,24 @@ nothing about sharing a sign-in with the first, so a person learned of it only w
   needed" and blocks Continue. The summary and 16 draw through the same field, so they follow.
 - **Evidence.** `tests/config_values_tui_test.py` (`EditValuesInTheTerminalTest`,
   `OptionalEmptyTest`).
+
+## D-549 — Doctor is environment-wide: this project's installations and every user-scope one
+
+- **Defect.** D-543 made `doctor` read the requested scope and root. `Request.scope` defaults to
+  `project`, so a plain `aart-cli doctor` dropped every user-scope installation: one project and
+  one user installation reported `{'ready': 1}`, and user-scope OpenCode entries in a settings file
+  the harness does not read were not seen.
+- **Decision (amends D-543's Doctor paragraph).** Doctor is the environment-wide inspection
+  (§161.11, §169.3). Without `--scope` it holds this project's project-scope installations,
+  measured under this project's root, and every user-scope installation, measured under the home.
+  Another project's project-scope installation is still not held: that was D-543's point.
+- **Rule.** `environment_roots` and `owner_in_environment` in `domain/installation_owner.py`: one
+  `owner_in_view` per scope root; a receipt with no owner is in no view. The reader takes them as
+  `environment=` and measures each installation under its own owner's root.
+- **`--scope`.** The doctor help said "target Project or User configuration/state (default:
+  project)"; §161.11 and §169.3 say nothing more. An explicit `--scope` keeps that meaning and
+  narrows the report to that scope (`--scope user` is the user installations only, as D-543 made
+  it). `doctor` now has no parser default for it (`Request.scope_given`), so "not given" is told
+  from "project"; `--repair` still reads `scope` as before, defaulting to project.
+- **Evidence.** `tests/environment_view_test.py`; `tests/doctor_command_e2e_test.py`
+  (environment-wide and explicit-scope); `tests/installation_scope_isolation_test.py` unchanged.

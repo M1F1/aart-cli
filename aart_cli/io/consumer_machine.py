@@ -59,7 +59,11 @@ from aart_cli.domain.harness import (
     settings_files,
 )
 from aart_cli.domain.identifiers import ArtifactCoordinate
-from aart_cli.domain.installation_owner import installation_key, owner_in_view
+from aart_cli.domain.installation_owner import (
+    installation_key,
+    owner_in_environment,
+    owner_in_view,
+)
 from aart_cli.domain.receipts import (
     InstallationReceipt,
     InstalledRecord,
@@ -250,6 +254,32 @@ def _targets_scope_and_profile(
     return False
 
 
+def _in_environment(
+    record: InstalledRecord, *, roots: Mapping[Scope, str], profiles: tuple[str, ...]
+) -> bool:
+    """Whether a receipt belongs to an environment-wide view over `roots` (D-549)."""
+
+    receipt = record.receipt
+    if isinstance(receipt, InstallationReceipt):
+        owner = (
+            replace(receipt.owner, root=os.path.realpath(receipt.owner.root))
+            if receipt.owner is not None
+            else None
+        )
+        resolved = {scope: os.path.realpath(root) for scope, root in roots.items()}
+        if owner is None or not owner_in_environment(owner, resolved):
+            return False
+        return any(
+            registration.target.scope is owner.scope
+            and (not profiles or registration.target.harness in profiles)
+            for registration in receipt.registrations
+        )
+    return any(
+        _targets_scope_and_profile(record, scope=scope, profiles=profiles, harness_root=root)
+        for scope, root in roots.items()
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class InspectedInstallations:
     """Every canonical installation this machine holds, as read and as measured.
@@ -361,8 +391,12 @@ def read_installed_inspections(
     scope: Scope | None = None,
     profiles: tuple[str, ...] = (),
     scope_roots: Mapping[Scope, str] | None = None,
+    environment: Mapping[Scope, str] | None = None,
 ) -> Result[InspectedInstallations]:
     """Read every canonical receipt in scope and measure what is actually there.
+
+    `environment` names the roots of an environment-wide view, each scope against its own root
+    (D-549); it replaces `scope`, and every installation is measured under the root it names.
 
     This is the half of :func:`read_consumer_machine` that answers "what is installed, and what
     state is it in". It is separate because a lifecycle action needs exactly that and nothing
@@ -385,7 +419,13 @@ def read_installed_inspections(
         return installed
 
     records = installed.value
-    if scope is not None:
+    if environment:
+        records = tuple(
+            record
+            for record in records
+            if _in_environment(record, roots=environment, profiles=profiles)
+        )
+    elif scope is not None:
         records = tuple(
             record
             for record in records
@@ -417,8 +457,9 @@ def read_installed_inspections(
     by_reference = {item.reference: item for item in observations}
     # A whole-machine read holds installations of both scopes, and each is measured under its own
     # root (§172.5); a read narrowed to one scope still has only that root to offer.
+    roots = environment or scope_roots
     registry: HarnessRegistryPort = (
-        ScopedHarnessRegistry(scope_roots) if scope_roots else LocalHarnessRegistry(harness_root)
+        ScopedHarnessRegistry(roots) if roots else LocalHarnessRegistry(harness_root)
     )
     inspections = []
     for record in records:

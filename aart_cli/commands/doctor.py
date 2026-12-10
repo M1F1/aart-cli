@@ -61,7 +61,7 @@ from aart_cli.consumer.application import CONSUMER_REVIEW_MISMATCH
 from aart_cli.consumer.coordinates import CONSUMER_INVALID, parse_artifact_selector
 from aart_cli.domain.diagnostics import Diagnostic, Severity, diagnostic_to_data
 from aart_cli.domain.harness import Scope
-from aart_cli.domain.installation_owner import describe_installation
+from aart_cli.domain.installation_owner import describe_installation, environment_roots
 from aart_cli.domain.policies import EffectivePolicy
 from aart_cli.domain.reconciliation import Component
 from aart_cli.domain.result import Err, Ok, Result
@@ -771,14 +771,18 @@ def run(request: Request) -> int:
             user_home=user_home,
             credential_providers=providers,
         )
-    # The requested scope and root only: another project's installation is measured under its
-    # own root, never this one, so reading it here reported it missing (§169.3).
-    scope = Scope(request.scope)
+    # Environment-wide (§161.11): this project's installations under this root and every user-scope
+    # one under the home. Another project's is measured under its own root, never this one, so it
+    # is not held here (§169.3, D-543); an explicit --scope narrows to that scope (D-549).
     inspected = read_installed_inspections(
         state_root=os.path.join(runtime.value.paths.data_root, "state"),
-        harness_root=project_root if scope is Scope.PROJECT else user_home,
+        harness_root=project_root,
         credential_providers=providers,
-        scope=scope,
+        environment=environment_roots(
+            project_root=project_root,
+            user_home=user_home,
+            scope=Scope(request.scope) if request.scope_given else None,
+        ),
     )
     if isinstance(inspected, Err):
         return _emit_error(request, inspected)

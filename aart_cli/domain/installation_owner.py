@@ -27,7 +27,7 @@ from __future__ import annotations
 import hashlib
 import posixpath
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 from .credentials import CredentialProviderRef
@@ -46,12 +46,14 @@ __all__ = [
     "compose_installation_key",
     "credential_address",
     "describe_installation",
+    "environment_roots",
     "installation_key",
     "installation_owner",
     "installation_owner_from_data",
     "installation_owner_to_data",
     "installed_name",
     "installed_names",
+    "owner_in_environment",
     "owner_in_view",
     "recorded_spelling",
 ]
@@ -223,6 +225,29 @@ def owner_in_view(owner: InstallationOwner | None, *, scope: Scope, root: str) -
     """
 
     return owner is not None and owner.scope is scope and owner.root == root
+
+
+def environment_roots(
+    *, project_root: str, user_home: str, scope: Scope | None
+) -> dict[Scope, str]:
+    """The roots an environment-wide view measures: each scope against the root it lives under.
+
+    With no scope chosen that is this project for `project` and the home for `user`; a chosen
+    scope narrows it to that one (D-549).
+    """
+
+    roots = {Scope.PROJECT: project_root, Scope.USER: user_home}
+    return roots if scope is None else {scope: roots[scope]}
+
+
+def owner_in_environment(owner: InstallationOwner | None, roots: Mapping[Scope, str]) -> bool:
+    """Whether an installation belongs to an environment-wide view over `roots` (D-549).
+
+    One `owner_in_view` per scope: this project's project installations and every user one are in,
+    another project's are not. A receipt that names no owner is in no view.
+    """
+
+    return any(owner_in_view(owner, scope=scope, root=root) for scope, root in roots.items())
 
 
 def recorded_spelling(recorded: tuple[tuple[str, str], ...], resolved: str) -> str:

@@ -122,7 +122,13 @@ def build_parser() -> argparse.ArgumentParser:
         "your harness does not read (OpenCode's opencode.json beside opencode.jsonc); "
         "--yes moves them",
     )
-    _add_scope(p)
+    p.add_argument(
+        "--scope",
+        choices=_INSTALL_SCOPES,
+        default=None,
+        help="report only the Project or only the User installations (default: this project's "
+        "and every user-scope one)",
+    )
     p.add_argument(
         "--yes",
         action="store_true",

@@ -487,6 +487,9 @@ class Request:
     # `doctor --repair-settings` (§218): review, or with --yes move, every User-scope settings entry
     # aart-cli wrote into a file its harness does not read.
     repair_settings: bool = False
+    # `doctor --scope` was given (D-549): the report narrows to that scope. Without it the report
+    # is environment-wide and `scope` is only what a repair reads.
+    scope_given: bool = False
     # `consume install`/`update` inputs (§169.4, D-468): raw `ALIAS/KIND/NAME:INPUT=...` flags.
     install_inputs: tuple[str, ...] = ()
     set_later: bool = False
