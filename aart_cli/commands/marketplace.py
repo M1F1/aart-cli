@@ -112,7 +112,11 @@ from aart_cli.domain.effects import DeleteCredential, effect_to_data
 from aart_cli.domain.harness import Scope
 from aart_cli.domain.identifiers import ArtifactCoordinate, InputId, SourceAlias
 from aart_cli.domain.inputs import InputGuidance, RuntimeInput, SecretInput
-from aart_cli.domain.installation_owner import InstallationOwner
+from aart_cli.domain.installation_owner import (
+    InstallationOwner,
+    describe_installation,
+    installation_key,
+)
 from aart_cli.domain.policies import EffectivePolicy
 from aart_cli.domain.receipts import ArtifactReceipt, InstallationReceipt
 from aart_cli.domain.reconciliation import DesiredState
@@ -1603,8 +1607,19 @@ def _configured_uninstall(request: Request, selectors: tuple[ArtifactSelector, .
             tuple(item.installation for item in prepared.value.sign_out),
         )
     )
+    # Each removal is one installation, named by harness, scope and project as well as by
+    # coordinate, so two removals of one artifact never read as two identical lines.
     removing = [
-        {"key": str(item.coordinate), "status": "planned", "detail": ""}
+        {
+            "key": str(item.coordinate),
+            "installation": (
+                installation_key(item.coordinate, item.record.receipt.owner)
+                if item.record.receipt.owner is not None
+                else str(item.coordinate)
+            ),
+            "status": "planned",
+            "detail": "",
+        }
         for item in prepared.value.removals
     ]
     # Each removed installation takes its own credential items with it (§208). Said either way,
@@ -1630,7 +1645,7 @@ def _configured_uninstall(request: Request, selectors: tuple[ArtifactSelector, .
         review_data["sign_out"] = signing_out
     review_lines = (
         f"Removing {len(removing)} artifact(s):",
-        *(f"  - {item['key']}" for item in removing),
+        *(f"  - {describe_installation(str(item['installation']))}" for item in removing),
         *(
             ("Credentials deleted with their installations:", *(f"  - {item}" for item in deleted))
             if deleted

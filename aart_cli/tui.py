@@ -66,6 +66,7 @@ from .io.consumer_settings import read_consumer_settings
 from .io.credential_entry import default_entry_fallbacks
 from .io.credentials import MacOsKeychainProvider
 from .io.maintainer_views import read_maintainer_views
+from .io.project_root import project_root_for
 from .io.telemetry_consent import announce_turned_on
 from .io.terminal_briefing import BriefingHandover
 from .model import (
@@ -989,7 +990,7 @@ def _canonical_consumer_actions(
         home=home,
         application_home=os.environ.get(APPLICATION_HOME_VARIABLE) or None,
     )
-    project_root = os.path.abspath(project or os.getcwd())
+    project_root = project_root_for(paths.data_root, project)
     # One set of adapters for the whole application. Measuring a credential through a provider the
     # actions could not act on would report an attention nothing here is able to close.
     providers = (

@@ -5570,6 +5570,28 @@ file; deleting a person's configuration file is worse than leaving an empty one.
 receipt that records the settings file and directory as created by the install, and a measured
 rule per harness that an empty file may go.
 
+## B-288 — Unscoped whole-machine reads are measured under one root
+
+Status: **open**, noncritical (D-543). `read_installed_inspections` with `scope=None` and no
+`scope_roots` measures every installation, whatever its project, under the one `harness_root`; only
+the TUI path passes `scope_roots`. No CLI caller does this now, but the signature allows it.
+Promotion: require `scope_roots` when `scope` is `None`.
+
+## B-289 — `doctor --repair` cannot rebuild a deleted MCP launcher
+
+Status: **open**, noncritical (found under D-544). With the `launch.sh` of an installed MCP
+deleted, the confirmed repair fails with "nothing here holds the content sha256:... names, so
+writing ... would write something nobody planned". Seen with the fake account MCP in a plain
+project directory, so it does not depend on symlinks. Promotion: repair keeps or re-derives the
+launcher bytes it proposes to write.
+
+## B-290 — One directory recorded under two spellings
+
+Status: **open**, noncritical (D-544). Before D-544 a person could install the same artifact into
+one project through a symlink and through the real path, leaving two receipts over the same files.
+Both are now in view, actions run under the resolved spelling, and the link-spelled one cannot be
+updated. Promotion: such a pair is reported and one receipt can be dropped without its files.
+
 ## B-291 — A value left empty at install cannot be set afterwards
 
 Status: **open**, noncritical (D-545, 2026-12-10). An optional input left empty is not written to

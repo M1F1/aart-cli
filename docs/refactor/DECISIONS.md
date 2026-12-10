@@ -13650,6 +13650,50 @@ nothing about sharing a sign-in with the first, so a person learned of it only w
   `--yes`; a first install and a reinstall say nothing and run no `status`; an artifact without an
   account never gets the field). Targeted mutations S1 to S7 killed.
 
+## D-543 — A view of one root holds only the installations installed at that root
+
+- **Defect.** `_targets_scope_and_profile` compared only scope and harness for an
+  `InstallationReceipt`, so `read_installed_inspections(..., harness_root=B, scope=PROJECT)` held
+  every project's installation. `consume uninstall --project B` removed, planned a sign-out for and
+  reported project A as well; `status`, `update` and `doctor --repair` read the same set.
+- **Decision.** For an `InstallationReceipt` the receipt's owner decides: the installation is in the
+  view only when `owner.scope` is the requested scope and `owner.root` the requested root (the
+  project directory, or the home for user scope). The rule is the pure `owner_in_view` in
+  `domain/installation_owner.py`; a receipt with no owner is in no root-scoped view. Older
+  `deliveries`/`merges` receipts already compared destinations under the root and are unchanged.
+- **Sign-in (§219 / D-540).** Uninstall of B now sees A as another installation of the artifact, so
+  the sign-in is kept and the review says "Sign-in kept for ... project B: ... project A may use it
+  and stays installed". A sole installation is still signed out.
+- **Review.** Each removal line names the installation (harness, scope, project) through
+  `describe_installation`; the JSON items gain an `installation` key beside `key`.
+- **Doctor.** The report read no scope and measured every installation under the project root. It
+  now reads the requested scope and root as `status` does, so user-scope installations are listed
+  by `doctor --scope user`, as `doctor --repair` already behaved.
+- **Evidence.** `tests/installation_scope_isolation_test.py`; disabling the owner check turns six of
+  its eight tests red.
+
+## D-544 — A symlinked spelling of a project is the same project
+
+- **Defect.** D-543's `owner_in_view` compared `owner.root == root` as strings, and `--project`
+  was made absolute with `os.path.abspath`, which keeps symlinks, so `/tmp/x/A` and
+  `/private/tmp/x/A` were two projects.
+- **Decision.** `owner_in_view` stays pure and string-comparing. The edge resolves: the view reader
+  (`_targets_scope_and_profile`) applies `os.path.realpath` to both the requested root and the
+  receipt's owner root before comparing, and the session-ownership check in `consumer_actions`
+  does the same.
+- **Stored root.** New installations store the resolved root. The exception is a directory that
+  already has receipts under another spelling: it keeps that one. `project_root_for`
+  (`io/project_root.py`, over the pure `recorded_spelling`) is how `resolved_paths`, the consumer
+  runtime and the TUI read the project root. A root is part of installation identity and of every
+  recorded destination, so acting on an old receipt under the resolved root made `update` fail
+  with "a previous version was named for ..., which is not being installed". Where both spellings
+  are recorded, the resolved one wins (B-290). The home for user scope is unchanged.
+- **Existing receipts are not rewritten.**
+- **Evidence.** `tests/installation_scope_isolation_test.py`: install through the link or the
+  real path, then status, doctor and uninstall through the other, with a second project kept
+  apart; and a receipt that kept the link spelling, with status, update, doctor and uninstall
+  through either path.
+
 ## D-545 — Configuration values declare options and what empty means, and the CLI says what each is
 
 §220, INV-346 (approved plan of 2026-12-10, Michał; part 1 of 3).

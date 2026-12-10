@@ -3276,7 +3276,7 @@ class LocalConsumerActions:
             item
             for item in coordinates
             if (owner := by_installation[item].record.receipt.owner) is not None
-            and owner.root != host.root_for(owner.scope)
+            and os.path.realpath(owner.root) != os.path.realpath(host.root_for(owner.scope))
         )
         if elsewhere:
             roots = sorted(
