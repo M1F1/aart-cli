@@ -10549,6 +10549,13 @@ actionable rows for `company/mcp/github · Tabnine · project · <project>` and
 artifact or Collection must preserve those rows and their separate update/configure/repair/uninstall
 actions. Removing one must not change the other's tree, receipt or credential item.
 
+Removing an installation's tree also removes the directories above it, up to and including the
+harness's `aart-cli/` directory, that this leaves empty: `aart-cli/<kind>/<alias>/`,
+`aart-cli/<kind>/` and `aart-cli/` are AART's own namespace. A directory still holding anything,
+and every directory above it, stays; the harness's own directories (`.opencode/`,
+`~/.config/opencode/`) and its settings files are never removed this way. (Amended 2026-12-10 by
+D-541.)
+
 ## 169.4 Every installation collects its own inputs
 
 The complete key is:

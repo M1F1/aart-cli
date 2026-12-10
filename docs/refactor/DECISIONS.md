@@ -13589,3 +13589,32 @@ follow the existing rule (0 all pass, 1 otherwise).
   says `failed`, the reason and the exact command, and that the sign-in may remain where the
   artifact keeps it. The CLI runs it; the TUI's uninstall prepares the same plan and does not run
   `logout` yet (B-286).
+
+## D-541 — Uninstall removes the empty directories it leaves in AART's own namespace
+
+§169.3 amended. Found by the m365-mcp enterprise test of ARTIFACT-ACCOUNT and reproduced on 0.33
+(origin/main) with an MCP that declares no account: installing for opencode at project and user
+scope and uninstalling both left `.opencode/aart-cli/mcp/<alias>/` and
+`~/.config/opencode/aart-cli/mcp/<alias>/` empty (and `opencode.json`/`opencode.jsonc` holding
+`{}`). A pre-existing defect, fixed in its own commit.
+
+- **What goes.** After the recursive removal of an installation's tree
+  (`<harness>/aart-cli/<kind>/<alias>/<name>`, the interpreter's own artifact root), the file
+  interpreter `rmdir`s `<alias>`, `<kind>` and `aart-cli` in that order and stops at the first that
+  is not empty or cannot go. `managed_parents` (pure, `domain/installation_tree.py`) names them and
+  returns none for a root of any other shape, so an older layout prunes nothing.
+- **Why only those.** `aart-cli/` is the one directory name AART owns inside a harness
+  (`MANAGED_TREE_DIRECTORY`); everything under it is AART's by that rule, and `rmdir` cannot take a
+  directory that holds anything, so a file or directory somebody put there keeps its directory and
+  every one above it. Recording which directories an install created was rejected: a receipt field
+  and a migration for what the namespace rule already settles.
+- **Not changed (B-287).** The harness's own directories (`.opencode/`, `~/.config/opencode/`)
+  and a settings file left as `{}`: aart-cli cannot tell whether a person had them, and deleting a
+  harness's configuration file is a decision of its own.
+- **Not reviewed separately.** Pruning is part of removing the tree, not an effect of its own, so
+  plans and review digests are unchanged.
+- **Evidence.** `tests/managed_tree_pruning_test.py`: a property over generated harness roots and
+  coordinates (exactly the three directories, never at or above the harness root), refusals of
+  other shapes, and public install/uninstall at both scopes for opencode (nothing of `aart-cli/`
+  left; harness directories kept; a person's file keeps `aart-cli/`; a directory made beforehand
+  stays).

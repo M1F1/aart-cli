@@ -5559,3 +5559,13 @@ Status: **open**, noncritical (D-539, D-540). The TUI's MCP test shows §219's s
 Installed and Doctor views do not show the sign-in state, its setup does not run `login`, and its
 uninstall does not run `logout` (the CLI does). Promotion: a TUI user who removes m365-mcp and
 expects to be signed out.
+
+## B-287 — A harness directory and a `{}` settings file left after the last uninstall
+
+Status: **open**, noncritical (D-541, 2026-12-10). After uninstalling the last installation for
+opencode, `.opencode/` (project) or `~/.config/opencode/` (user) can remain empty apart from an
+`opencode.json`/`opencode.jsonc` holding `{}` that the install created. Removing either needs to
+know that aart-cli created it (no record says so today) and that the harness does not need the
+file; deleting a person's configuration file is worse than leaving an empty one. Promotion: a
+receipt that records the settings file and directory as created by the install, and a measured
+rule per harness that an empty file may go.
