@@ -35,6 +35,11 @@ from aart_cli.application.command_line_inputs import (
     resolve_command_line_inputs,
     secret_references,
 )
+from aart_cli.application.config_values import (
+    config_value_lines,
+    config_values_to_data,
+    installation_config_values,
+)
 from aart_cli.application.consumer_views import (
     PresentationProfile,
     ReceiptArtifactView,
@@ -1151,6 +1156,10 @@ def _configured_lifecycle(
     documentation = _placed_documentation(prepared.value.draft.placements)
     if documentation:
         review_data["documentation"] = _documentation_data(documentation)
+    # §220: what each configuration value is, in the review and again in the result.
+    values = installation_config_values(prepared.value.draft.inputs)
+    if values:
+        review_data["configuration"] = config_values_to_data(values)
     digest = str(prepared.value.review_digest)
     if asked:
         review_data["asked_by_credential_store"] = [
@@ -1175,6 +1184,7 @@ def _configured_lifecycle(
                 **({"shared_sign_in": shared} if shared else {}),
             },
             render_install_plan(view, PresentationProfile.LESS_INFO)
+            + config_value_lines(values)
             + _documentation_lines(documentation)
             + asking
             + shared_lines
@@ -1206,6 +1216,7 @@ def _configured_lifecycle(
                 f"{refusal.severity.value}: {refusal.message}",
                 *(f"  remediation: {item}" for item in refusal.remediation),
                 *render_install_plan(view, PresentationProfile.LESS_INFO),
+                *config_value_lines(values),
             ),
         )
         return _common.ERROR
@@ -1290,7 +1301,10 @@ def _configured_lifecycle(
     }
     if documentation:
         payload["documentation"] = _documentation_data(documentation)
+    if values:
+        payload["configuration"] = config_values_to_data(values)
     lines = render_transaction_success(receipt, PresentationProfile.LESS_INFO)
+    lines += config_value_lines(values)
     lines += _documentation_lines(documentation)
     setup_payload: dict | None = None
     projected = configured_consumer_completion(

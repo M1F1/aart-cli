@@ -1,0 +1,435 @@
+"""§220: a `kind: config` input may declare `choices` and `help.empty_means`, and the CLI says
+what each value is.
+
+The reproduction is m365-mcp: a default looked like something to fill in, an empty value had no
+words although the artifact gives it a meaning, and `tools` accepted two names nobody was told.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import copy
+import io
+import json
+import os
+import unittest
+from unittest import mock
+
+from aart_cli import __version__, cli
+from aart_cli.application.configuration_edit import plan_configuration_edit
+from aart_cli.application.consumer_ui import InstallationConfigField
+from aart_cli.domain.inputs import (
+    ChoiceOption,
+    ConfigInput,
+    InputChoices,
+    config_value_text,
+    input_to_data,
+    normalize_config_value,
+    validate_config_value,
+)
+from aart_cli.domain.result import Err, Ok
+from tests.artifact_installation_e2e_test import MANIFEST, SERVER_SOURCE
+from tests.authoring_inputs_test import HOST, TOKEN, _parsed, _reason
+from tests.configuration_edit_test import INPUT, _configured
+from tests.configured_install_command_e2e_test import _environment
+
+TOOLS = {
+    "id": "tools",
+    "kind": "config",
+    "default": "teams-read",
+    "inject": {"type": "environment", "variable": "TOOLS"},
+    "choices": {
+        "multiple": True,
+        "options": [
+            {"value": "teams-read", "label": "Read Teams chats"},
+            {"value": "teams-send", "label": "Send to chosen Teams chats"},
+        ],
+    },
+    "help": {"empty_means": "no tool group: the server offers no tools"},
+}
+
+CHOICES = InputChoices(
+    True,
+    (ChoiceOption("teams-read", "Read"), ChoiceOption("teams-send", "Send")),
+)
+SINGLE = InputChoices(False, CHOICES.options)
+
+
+def _tools(**changes: object) -> dict[str, object]:
+    document = copy.deepcopy(TOOLS)
+    document.update(changes)
+    return {key: value for key, value in document.items() if value is not None}
+
+
+def _choices(**changes: object) -> dict[str, object]:
+    return _tools(choices={**TOOLS["choices"], **changes}, default=None)
+
+
+def _config(raw: dict[str, object]) -> ConfigInput:
+    parsed = _parsed(inputs=[raw])
+    assert isinstance(parsed, Ok), getattr(parsed, "diagnostics", ())
+    item = parsed.value.inputs[0]
+    assert isinstance(item, ConfigInput)
+    return item
+
+
+class ManifestTest(unittest.TestCase):
+    def _refused(self, raw: dict[str, object], expected: str) -> None:
+        parsed = _parsed(inputs=[raw])
+
+        self.assertIsInstance(parsed, Err, raw)
+        self.assertIn(expected, _reason(parsed))
+
+    def test_choices_and_empty_means_are_declared_values(self) -> None:
+        item = _config(TOOLS)
+
+        assert item.choices is not None
+        self.assertTrue(item.choices.multiple)
+        self.assertEqual(item.choices.values, ("teams-read", "teams-send"))
+        self.assertEqual(item.choices.options[1].label, "Send to chosen Teams chats")
+        assert item.guidance is not None
+        # `help` that says only what empty means is labelled by the input's own id.
+        self.assertEqual(item.guidance.label, "tools")
+        self.assertEqual(item.guidance.empty_means, "no tool group: the server offers no tools")
+        data = input_to_data(item)
+        self.assertEqual(data["choices"]["multiple"], True)
+        self.assertEqual(data["guidance"]["empty_means"], item.guidance.empty_means)
+
+    def test_a_manifest_without_the_new_fields_parses_as_before(self) -> None:
+        parsed = _parsed()
+
+        self.assertIsInstance(parsed, Ok, getattr(parsed, "diagnostics", ()))
+        host = parsed.value.inputs[1]
+        assert isinstance(host, ConfigInput)
+        self.assertIsNone(host.choices)
+        self.assertNotIn("choices", input_to_data(host))
+        self.assertNotIn("empty_means", input_to_data(host)["guidance"])
+
+    def test_choices_are_for_config_only(self) -> None:
+        self._refused({**TOKEN, "choices": TOOLS["choices"]}, "choices is allowed only on")
+
+    def test_empty_means_is_for_config_only(self) -> None:
+        self._refused(
+            {**TOKEN, "help": {"label": "Token", "empty_means": "none"}},
+            "empty_means is allowed only on",
+        )
+
+    def test_choices_and_validation_are_two_rules(self) -> None:
+        self._refused({**HOST, "choices": TOOLS["choices"]}, "validation")
+
+    def test_each_option_rule_is_enforced(self) -> None:
+        option = {"value": "a", "label": "A"}
+        cases = (
+            ([], "1 to 32"),
+            ([{"value": f"v{index}", "label": "x"} for index in range(33)], "1 to 32"),
+            ([{"value": "", "label": "A"}], "value"),
+            ([{"value": "a\nb", "label": "A"}], "value"),
+            ([{"value": "a,b", "label": "A"}], "comma"),
+            ([option, option], "unique"),
+            ([{"value": "a", "label": ""}], "label"),
+            ([{"value": "a", "label": "x\ny"}], "label"),
+            ([{"value": "a"}], "label"),
+        )
+        for options, expected in cases:
+            with self.subTest(options=options):
+                self._refused(_choices(options=options), expected)
+
+    def test_multiple_is_a_required_boolean(self) -> None:
+        self._refused(_choices(multiple="yes"), "multiple")
+        raw = _choices()
+        del raw["choices"]["multiple"]
+        self._refused(raw, "multiple")
+
+    def test_a_default_is_made_of_options(self) -> None:
+        single = {**TOOLS["choices"], "multiple": False}
+        cases = (
+            _tools(default="teams-write"),
+            _tools(default="teams-read,teams-read"),
+            _tools(default="teams-read,"),
+            _tools(default="teams-read,teams-send", choices=single),
+        )
+        for raw in cases:
+            with self.subTest(default=raw["default"]):
+                self._refused(raw, "default")
+
+        self.assertEqual(
+            _config(_tools(default="teams-send, teams-read")).default, "teams-read,teams-send"
+        )
+        self.assertEqual(
+            _config(_tools(default="teams-send", choices=single)).default, "teams-send"
+        )
+
+    def test_empty_means_is_one_line_of_at_most_200_characters(self) -> None:
+        self.assertEqual(
+            _config(_tools(help={"empty_means": "x" * 200})).guidance.empty_means, "x" * 200
+        )
+        for value in ("x" * 201, "a\nb", ""):
+            with self.subTest(value=value[:10]):
+                self._refused(_tools(help={"empty_means": value}), "empty_means")
+
+    def test_help_without_a_label_or_empty_means_is_still_refused(self) -> None:
+        self._refused(_tools(help={"description": "x"}), "label")
+
+    def test_an_unknown_field_says_a_newer_aart_cli_may_be_needed(self) -> None:
+        self._refused(
+            _tools(shiny=True),
+            f"unknown field 'shiny' (it may need a newer aart-cli than {__version__})",
+        )
+
+
+class ValuesTest(unittest.TestCase):
+    def test_a_value_outside_a_single_choice_is_refused_with_the_allowed_ones(self) -> None:
+        self.assertEqual(
+            validate_config_value(SINGLE, "teams-write"),
+            '"teams-write" is not one of teams-read, teams-send',
+        )
+        self.assertIsNotNone(validate_config_value(SINGLE, "teams-read,teams-send"))
+        self.assertIsNone(validate_config_value(SINGLE, "teams-send"))
+
+    def test_a_value_outside_a_multiple_choice_names_that_value(self) -> None:
+        self.assertEqual(
+            validate_config_value(CHOICES, "teams-read,teams-write"),
+            '"teams-write" is not one of teams-read, teams-send',
+        )
+        self.assertIsNotNone(validate_config_value(CHOICES, ","))
+        self.assertIsNone(validate_config_value(CHOICES, "teams-send,teams-read"))
+
+    def test_order_spaces_and_repeats_are_normalized(self) -> None:
+        for typed in ("teams-send, teams-read", " teams-read,teams-send,teams-read "):
+            with self.subTest(typed=typed):
+                self.assertEqual(normalize_config_value(CHOICES, typed), "teams-read,teams-send")
+        # What cannot be normalized stays as typed, to be refused as typed.
+        self.assertEqual(normalize_config_value(CHOICES, "b,a"), "b,a")
+        self.assertEqual(normalize_config_value(None, "b, a"), "b, a")
+
+    def test_the_form_refuses_an_outside_value_the_same_way(self) -> None:
+        field = InstallationConfigField("tools", "teams-write", CHOICES)
+
+        self.assertEqual(field.problem, '"teams-write" is not one of teams-read, teams-send')
+
+    def test_an_edit_refuses_an_outside_value_and_names_the_input(self) -> None:
+        receipt, files = _configured(("claude",))
+
+        refused = plan_configuration_edit(
+            receipt,
+            input_id=INPUT,
+            harnesses=("claude",),
+            value="teams-write",
+            current_files=files,
+            validation=CHOICES,
+        )
+
+        self.assertIsInstance(refused, Err)
+        self.assertIn(
+            'github-org: "teams-write" is not one of teams-read, teams-send',
+            refused.diagnostics[0].message,
+        )
+
+    def test_each_value_says_what_it_is(self) -> None:
+        cases = (
+            (("organizations", "organizations", None), "organizations (default)"),
+            (
+                ("contoso.com", "organizations", None),
+                "contoso.com (changed, default: organizations)",
+            ),
+            ((None, None, "no chat"), "(empty: no chat)"),
+            ((None, None, None), None),
+            (("x", None, "no chat"), "x"),
+            (("AART_NOT_SET", "organizations", None), "AART_NOT_SET"),
+        )
+        for given, expected in cases:
+            with self.subTest(given=given):
+                self.assertEqual(config_value_text(*given), expected)
+
+
+def _setting(identifier: str, variable: str, **fields: object) -> dict[str, object]:
+    return {
+        "id": identifier,
+        "kind": "config",
+        "inject": {"type": "environment", "variable": variable},
+        **fields,
+    }
+
+
+_M365 = {
+    **MANIFEST,
+    "inputs": [
+        _setting("tenant", "TENANT", default="organizations"),
+        _setting("client-id", "CLIENT_ID", default="abc"),
+        TOOLS,
+        _setting("send-chats", "SEND_CHATS", required=False, help={"empty_means": "no chat"}),
+        _setting("note", "NOTE", required=False),
+    ],
+}
+
+AUTHORED_M365 = (
+    ("github/aart-cli.json", json.dumps(_M365)),
+    ("github/server.py", SERVER_SOURCE),
+    ("github/requirements.txt", "# no third-party packages\n"),
+)
+
+NAME = "company/mcp/github"
+INSTALL = ("consume", "install", NAME, "--profile", "claude")
+
+
+def _answer(text: str) -> tuple[str, str]:
+    return ("--input", f"{NAME}:{text}")
+
+
+def _by_input(items: list[dict]) -> dict[str, dict]:
+    return {item["input"]: item for item in items}
+
+
+def _inputs(env, *argv: str, as_json: bool = True) -> tuple[int, str]:
+    out = io.StringIO()
+    with (
+        mock.patch.dict(os.environ, env.xdg, clear=False),
+        mock.patch("os.getcwd", return_value=str(env.project)),
+        mock.patch("aart_cli.commands.marketplace._credential_providers", lambda: ()),
+        contextlib.redirect_stdout(out),
+    ):
+        code = cli.main(
+            [
+                "consume",
+                "inputs",
+                *argv,
+                "--project",
+                str(env.project),
+                *(("--json",) if as_json else ()),
+            ]
+        )
+    return code, out.getvalue()
+
+
+def _config_file(env) -> str:
+    path = env.project / ".claude/aart-cli/mcp/company/github/config/claude.conf"
+    return path.read_text(encoding="utf-8")
+
+
+class InstallReviewTest(unittest.TestCase):
+    def test_review_and_result_say_what_each_value_is(self) -> None:
+        with _environment(authored=AUTHORED_M365) as env:
+            answered = _answer("tenant=contoso.com")
+
+            code, text = env.run_text(*INSTALL, *answered)
+            self.assertEqual(code, 0, text)
+            expected = (
+                f"{NAME}: client-id = abc (default)",
+                f"{NAME}: tenant = contoso.com (changed, default: organizations)",
+                f"{NAME}: tools = teams-read (default)",
+                f"{NAME}: send-chats = (empty: no chat)",
+            )
+            for line in expected:
+                self.assertIn(line, text)
+            self.assertNotIn("note =", text)
+
+            code, payload = env.run(*INSTALL, *answered)
+            self.assertEqual(code, 0, payload)
+            values = _by_input(payload["review"]["configuration"])
+            self.assertEqual(
+                values["tenant"],
+                {
+                    "artifact": NAME,
+                    "input": "tenant",
+                    "value": "contoso.com",
+                    "default": "organizations",
+                    "is_default": False,
+                },
+            )
+            self.assertTrue(values["client-id"]["is_default"])
+            self.assertEqual(
+                values["send-chats"],
+                {
+                    "artifact": NAME,
+                    "input": "send-chats",
+                    "value": None,
+                    "default": None,
+                    "is_default": False,
+                    "empty_means": "no chat",
+                },
+            )
+            listed = {item["id"]: item for item in payload["review"]["inputs"]}
+            self.assertTrue(listed["client-id"]["is_default"])
+            self.assertFalse(listed["tenant"]["is_default"])
+            self.assertEqual(listed["send-chats"]["empty_means"], "no chat")
+            self.assertNotIn("empty_means", listed["tenant"])
+
+            code, done = env.run(*INSTALL, *answered, "--yes")
+            self.assertEqual(code, 0, done)
+            self.assertEqual(_by_input(done["configuration"]), values)
+
+    def test_the_result_text_says_it_too(self) -> None:
+        with _environment(authored=AUTHORED_M365) as env:
+            code, text = env.run_text(*INSTALL, "--yes")
+
+            self.assertEqual(code, 0, text)
+            self.assertIn(f"{NAME}: tenant = organizations (default)", text)
+            self.assertIn(f"{NAME}: send-chats = (empty: no chat)", text)
+
+    def test_an_answer_is_normalized(self) -> None:
+        with _environment(authored=AUTHORED_M365) as env:
+            code, payload = env.run(*INSTALL, *_answer("tools=teams-send, teams-read"), "--yes")
+
+            self.assertEqual(code, 0, payload)
+            self.assertIn("tools=teams-read,teams-send\n", _config_file(env))
+
+    def test_an_outside_answer_is_refused_with_the_allowed_list(self) -> None:
+        with _environment(authored=AUTHORED_M365) as env:
+            code, payload = env.run(*INSTALL, *_answer("tools=teams-write"), "--yes")
+
+            self.assertNotEqual(code, 0, payload)
+            self.assertIn(
+                'tools: "teams-write" is not one of teams-read, teams-send',
+                payload["diagnostics"][0]["message"],
+            )
+            self.assertEqual(list(env.project.iterdir()), [])
+
+
+class InputsCommandTest(unittest.TestCase):
+    def test_list_says_what_each_value_is(self) -> None:
+        with _environment(authored=AUTHORED_M365) as env:
+            code, payload = env.run(*INSTALL, *_answer("tenant=contoso.com"), "--yes")
+            self.assertEqual(code, 0, payload)
+
+            code, text = _inputs(env, "list", as_json=False)
+            self.assertEqual(code, 0, text)
+            self.assertIn("client-id = abc (default)\n", text)
+            self.assertIn("tenant = contoso.com (changed, default: organizations)\n", text)
+            self.assertIn("tools = teams-read (default)\n", text)
+            self.assertIn("send-chats = (empty: no chat)\n", text)
+            self.assertNotIn("note", text)
+
+            code, out = _inputs(env, "list")
+            [installation] = json.loads(out)["installations"]
+            values = _by_input(installation["configuration"])
+            self.assertEqual(values["tenant"]["default"], "organizations")
+            self.assertFalse(values["tenant"]["is_default"])
+            self.assertTrue(values["client-id"]["is_default"])
+            self.assertIsNone(values["send-chats"]["value"])
+            self.assertEqual(values["send-chats"]["empty_means"], "no chat")
+            # Nothing can set a value the file does not hold yet, so no command is offered.
+            self.assertIsNone(values["send-chats"]["command"])
+            self.assertNotIn("empty_means", values["tenant"])
+
+    def test_set_refuses_an_outside_value_and_normalizes_a_valid_one(self) -> None:
+        with _environment(authored=AUTHORED_M365) as env:
+            code, payload = env.run(*INSTALL, "--yes")
+            self.assertEqual(code, 0, payload)
+            before = _config_file(env)
+
+            code, out = _inputs(env, "set", NAME, "tools=teams-write", "--yes")
+            self.assertNotEqual(code, 0, out)
+            self.assertIn(
+                'tools: "teams-write" is not one of teams-read, teams-send',
+                " ".join(json.loads(out)["diagnostics"][0]["remediation"]),
+            )
+            self.assertEqual(_config_file(env), before)
+
+            code, out = _inputs(env, "set", NAME, "tools=teams-send, teams-read", "--yes")
+            self.assertEqual(code, 0, out)
+            self.assertEqual(json.loads(out)["to"], "teams-read,teams-send")
+            self.assertIn("tools=teams-read,teams-send\n", _config_file(env))
+
+
+if __name__ == "__main__":
+    unittest.main()

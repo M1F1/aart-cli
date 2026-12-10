@@ -62,6 +62,47 @@ it whole wherever your artifact or its inputs are explained:
 When a credential's `help` does not say where to get it, the reader is sent to this page
 (Product Specification §197).
 
+## Configuration values: defaults, options and empty
+
+A `kind: config` input is a value the installer may keep or change. Declare `default` for the value
+you expect most people to keep: the install review, the install result and `consume inputs list`
+mark it `(default)`, and a different one `(changed, default: ...)`.
+
+When the value is one or several of a fixed set, declare `choices` so nobody has to know the names:
+
+```yaml
+- id: tools
+  kind: config
+  default: teams-read
+  inject:
+    type: environment
+    variable: TOOLS
+  choices:
+    multiple: true
+    options:
+      - label: Read Teams chats
+        value: teams-read
+      - label: Send to chosen Teams chats
+        value: teams-send
+  help:
+    empty_means: "no tool group: the server offers no tools"
+```
+
+- `multiple: true` stores the chosen options in the order you list them, joined by commas;
+  `multiple: false` takes exactly one.
+- There are 1 to 32 options. A `value` is one line with no comma and is unique; a `label` is one
+  line.
+- `default` is made of those options. `choices` cannot be declared with `validation`, or on a
+  secret.
+
+When leaving a value empty means something, say what in `help.empty_means` (one line, at most 200
+characters), for example `"no chat"`. It is shown as `(empty: no chat)`. It is useful on an input
+with `required: false`, and a `help` that declares it needs no `label`.
+
+**These fields need aart-cli 0.35.** `choices` and `help.empty_means` are not `x-` extensions:
+aart-cli 0.34 and older refuse a manifest that uses them (`unknown field`). Adopt them once the
+people installing your artifact have upgraded (Product Specification §220).
+
 ## Author Mode in the TUI
 
 Open `aart-cli`, enable **Author Mode** in Settings, then open **Author**. This preference is

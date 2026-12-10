@@ -13281,3 +13281,61 @@ code of `status`, `login` or `logout` and its own words for it.
 **INV-345 — Only a sign-in nobody else uses is signed out of.** An uninstall runs `logout` for a
 removed installation exactly when no installation of the same artifact remains on the machine,
 before its files are removed; a failed `logout` is reported and does not undo or block the removal.
+
+# 220. A configuration value says what it is, and may be chosen from options
+
+Approved 2026-12-10, from installing m365-mcp: a default looked like something to fill in, an empty
+value had no words although the artifact gives it a meaning, and `tools` accepted two names nobody
+was told. This amends the author contract and the CLI. How the TUI draws and edits these is not
+part of this section yet.
+
+- **Declared.** A `kind: config` input may declare `choices` and `help.empty_means`:
+
+  ```yaml
+  - id: tools
+    kind: config
+    default: teams-read
+    inject:
+      type: environment
+      variable: TOOLS
+    choices:
+      multiple: true
+      options:
+        - label: Read Teams chats
+          value: teams-read
+        - label: Send to chosen Teams chats
+          value: teams-send
+    help:
+      empty_means: "no tool group: the server offers no tools"
+  ```
+
+- **`choices`.** Only on `kind: config`, refused on `kind: secret`, and refused together with
+  `validation`: one input has one rule. `options` holds 1 to 32 items. Each `value` is non-empty,
+  one line, without a comma and unique; each `label` is one non-empty line. Neither may carry a
+  credential shape or a terminal control character. `multiple` is required and boolean: `true`, the
+  value is chosen options joined by commas; `false`, it is exactly one.
+- **`default`.** Made of options: one option when `multiple` is false, a comma-joined list of
+  distinct options when true.
+- **`help.empty_means`.** Optional, one line of at most 200 characters, only on `kind: config`. A
+  `help` that declares it needs no `label`; the input's id is then its label.
+- **Compatibility.** These are fields, not `x-` extensions. aart-cli 0.34 and older refuse a
+  manifest that uses them, so an artifact that adopts them needs 0.35. An unknown field is refused
+  with the running version: `... contains unknown field 'choices' (it may need a newer aart-cli
+  than VERSION)`. An artifact without the new fields parses, and digests, as before.
+- **One check everywhere.** `consume inputs set`, install and update answers, a kept value on
+  update and the TUI's form refuse a value outside the options the same way, naming the allowed
+  ones: `tools: "teams-write" is not one of teams-read, teams-send`. With `multiple`, a value typed
+  in another order, with spaces or repeats is stored as the chosen options in the manifest's order,
+  comma-joined, each once (`teams-send, teams-read` becomes `teams-read,teams-send`). An optional
+  input may still be left empty.
+- **Said by the CLI.** The review and the result of `consume install` and `consume update`, and
+  `consume inputs list`, say what each configuration value is: `organizations (default)`;
+  `contoso.com (changed, default: organizations)`; `(empty: <empty_means>)` where it holds nothing
+  and the artifact says what that means. Without `empty_means` an empty value is shown as before.
+  `AART_NOT_SET` is shown as it is. A value with options is shown comma-joined. In JSON each
+  configuration value gains `default` (a string or null) and `is_default`, and `empty_means` when
+  declared. Credentials are unchanged.
+
+**INV-346 — A value outside the declared options is never stored.** For an input that declares
+`choices`, every value aart-cli writes to a configuration file is made of those options, in the
+manifest's order and each once, or is the `AART_NOT_SET` placeholder.

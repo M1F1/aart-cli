@@ -4,6 +4,14 @@ This file is a chronological evidence log, newest first. Earlier VERIFIED states
 contract tested then. Current obligations are in `NEXT.md`, `plan.json` and
 `INVARIANT_TRACEABILITY.md`; earlier sharing/path allowances are superseded by §169/D-332–D-335.
 
+**2026-12-10, CONFIG-VALUES part 1 (§220, D-545, INV-346): configuration values may be chosen from options, and the CLI says what each is.**
+Manifests may declare `choices` and `help.empty_means` (needs 0.35; the unknown-field refusal now
+says so). One check refuses an outside value in install answers, `consume inputs set` and the TUI
+draft; multiple choices are stored in manifest order. `consume install`/`update` and `consume
+inputs list` mark defaults, changes and empty values, in text and JSON. TUI display and editing are
+parts 2 and 3. Evidence: `tests/config_values_test.py`; making normalization a no-op turns five of
+its tests red.
+
 **2026-12-10, ARTIFACT-ACCOUNT findings (D-541, D-542, B-287): no empty folders after uninstall; a shared sign-in is said.**
 From the m365-mcp enterprise test. Uninstall now removes the `aart-cli/<kind>/<alias>/` and
 `aart-cli/` directories it leaves empty (a defect present on 0.33 for every artifact, D-541); the

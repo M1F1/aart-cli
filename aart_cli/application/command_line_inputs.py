@@ -16,6 +16,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 
+from aart_cli.domain.configuration_files import configuration_value_problem
 from aart_cli.domain.diagnostics import Diagnostic, DiagnosticCode, Severity
 from aart_cli.domain.identifiers import InputId
 from aart_cli.domain.inputs import (
@@ -24,6 +25,8 @@ from aart_cli.domain.inputs import (
     SecretInput,
     SecretProviderReference,
     is_input_id,
+    normalize_config_value,
+    validate_config_value,
 )
 from aart_cli.domain.installation_owner import InstallationOwner, credential_address
 from aart_cli.domain.result import Err, Ok, Result
@@ -154,7 +157,18 @@ def resolve_command_line_inputs(
             problems.append(f"{item.artifact}:{item.input} was answered twice")
         else:
             seen.add((item.artifact, item.input))
-            answers.append(ArtifactAnswer(owner.source, owner.artifact, item.input, item.value))
+            value = item.value
+            # §220: a value outside the options is refused here, by name and with what is allowed,
+            # and a chosen set is put in the manifest's order before anything else reads it.
+            if isinstance(runtime, ConfigInput) and runtime.choices is not None and value:
+                value = normalize_config_value(runtime.choices, value)
+                failure = configuration_value_problem(value) or validate_config_value(
+                    runtime.choices, value
+                )
+                if failure is not None:
+                    problems.append(f"{item.artifact}:{item.input}: {failure}")
+                    continue
+            answers.append(ArtifactAnswer(owner.source, owner.artifact, item.input, value))
     if problems:
         return _refusal(*problems, remediation=CREDENTIAL_REMEDIATION if credential else ())
     return Ok(CommandLineAnswers(tuple(answers)))

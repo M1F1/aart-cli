@@ -19,7 +19,12 @@ from aart_cli.domain.configuration_files import (
 from aart_cli.domain.diagnostics import Diagnostic, DiagnosticCode, Severity
 from aart_cli.domain.effects import WriteFile
 from aart_cli.domain.identifiers import InputId
-from aart_cli.domain.inputs import InputValidation, validate_config_value
+from aart_cli.domain.inputs import (
+    InputChoices,
+    InputValidation,
+    normalize_config_value,
+    validate_config_value,
+)
 from aart_cli.domain.receipts import InstallationReceipt
 from aart_cli.domain.reconciliation import Component, ComponentId, DesiredComponent
 from aart_cli.domain.result import Err, Ok, Result
@@ -95,7 +100,7 @@ def plan_configuration_edit(
     harnesses: tuple[str, ...],
     value: str,
     current_files: tuple[tuple[str, bytes], ...],
-    validation: InputValidation | None = None,
+    validation: InputValidation | InputChoices | None = None,
 ) -> Result[ConfigurationEdit]:
     """Replace ``input_id`` in exactly ``harnesses`` from an unchanged reviewed baseline."""
 
@@ -107,12 +112,16 @@ def plan_configuration_edit(
         return _error("a configuration edit names the same harness more than once")
     if any(not isinstance(item, str) or not item for item in harnesses):
         return _error("a configuration edit contains an invalid harness")
+    value = normalize_config_value(validation, value)
     problem = configuration_value_problem(value)
     if problem is not None:
         return _error(f"the new configuration value is invalid: {problem}")
     validation_problem = validate_config_value(validation, value)
     if validation_problem is not None:
         assert validation is not None
+        if isinstance(validation, InputChoices):
+            # §220 names what was refused: it passed the credential-shape check above.
+            return _error(f"{input_id}: {validation_problem}")
         # An author-provided message is reviewed metadata and cannot contain the candidate value.
         # The domain's default URL message can include the candidate host, so keep the fallback
         # structural: rejected input values never become diagnostics, Activity or durable state.

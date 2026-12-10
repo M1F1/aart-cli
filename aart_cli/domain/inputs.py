@@ -31,6 +31,12 @@ __all__ = [
     "BindingExposure",
     "BoundInput",
     "BoundInputs",
+    "ChoiceOption",
+    "InputChoices",
+    "config_value_data",
+    "config_value_text",
+    "is_default_value",
+    "normalize_config_value",
     "CliArgumentBinding",
     "ConfigInput",
     "EnvironmentBinding",
@@ -66,6 +72,8 @@ _ARGUMENT_RE = re.compile(r"^--[a-z0-9]+(?:-[a-z0-9]+)*$")
 _REFUSED_CHARACTERS = frozenset('\\"<>^`{|}\x7f')
 _HOST_CHARACTERS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789-.")
 _VALIDATION_KINDS = ("identifier", "pattern", "url")
+_MAX_OPTIONS = 32
+_MAX_EMPTY_MEANS = 200
 
 
 def _line(value: object, label: str) -> str:
@@ -212,6 +220,8 @@ class InputGuidance:
     #: the artifact's `documentation`, attached when the package is read, so every place that
     #: explains an input can point to the page that explains it at length.
     documentation: str | None = None
+    #: What leaving a configuration value empty means to the artifact (§220).
+    empty_means: str | None = None
 
     def __post_init__(self) -> None:
         _safe(_line(self.label, "guidance label"), "guidance label")
@@ -228,6 +238,12 @@ class InputGuidance:
             raise ValueError("guidance obtain-from is invalid")
         if self.documentation is not None:
             documentation_url(self.documentation)
+        if self.empty_means is not None:
+            _safe(_line(self.empty_means, "guidance empty_means"), "guidance empty_means")
+            if len(self.empty_means) > _MAX_EMPTY_MEANS:
+                raise ValueError(
+                    f"guidance empty_means must be at most {_MAX_EMPTY_MEANS} characters"
+                )
 
 
 @dataclass(frozen=True, slots=True)
@@ -261,6 +277,51 @@ class InputValidation:
             character in self.message for character in "\r\n"
         ):
             raise ValueError("validation message must be one line")
+
+
+@dataclass(frozen=True, slots=True)
+class ChoiceOption:
+    """One value a person may choose, and the words it is offered in (§220)."""
+
+    value: str
+    label: str
+
+    def __post_init__(self) -> None:
+        _safe(_line(self.value, "option value"), "option value")
+        if "," in self.value:
+            raise ValueError("option value must not contain a comma")
+        _safe(_line(self.label, "option label"), "option label")
+
+
+@dataclass(frozen=True, slots=True)
+class InputChoices:
+    """The closed set a configuration value is made of: one of them, or several comma-joined."""
+
+    multiple: bool
+    options: tuple[ChoiceOption, ...]
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.multiple, bool):
+            raise ValueError("choices multiple must be true or false")
+        if (
+            not isinstance(self.options, tuple)
+            or not 1 <= len(self.options) <= _MAX_OPTIONS
+            or any(not isinstance(item, ChoiceOption) for item in self.options)
+        ):
+            raise ValueError(f"choices take 1 to {_MAX_OPTIONS} options")
+        if len(set(self.values)) != len(self.options):
+            raise ValueError("option values must be unique")
+
+    @property
+    def values(self) -> tuple[str, ...]:
+        return tuple(item.value for item in self.options)
+
+    def parts(self, value: str) -> tuple[str, ...]:
+        """The options a value names: the whole value, or each comma-separated part of it."""
+
+        if not self.multiple:
+            return (value,)
+        return tuple(part.strip() for part in value.split(",") if part.strip())
 
 
 def _url_host(value: str) -> str | None:
@@ -333,7 +394,56 @@ def is_skipped_value(value: str) -> bool:
     return value == SKIPPED_INPUT
 
 
-def validate_config_value(validation: InputValidation | None, value: str) -> str | None:
+def normalize_config_value(rule: InputValidation | InputChoices | None, value: str) -> str:
+    """`value` as it is stored: chosen options in the manifest's order, each once, comma-joined.
+
+    Anything that is not made of options is returned as typed, so it is refused as typed.
+    """
+
+    if not isinstance(rule, InputChoices) or not rule.multiple:
+        return value
+    chosen = rule.parts(value)
+    if not chosen or any(part not in rule.values for part in chosen):
+        return value
+    return ",".join(option for option in rule.values if option in chosen)
+
+
+def is_default_value(value: str | None, default: str | None) -> bool:
+    return default is not None and value == default
+
+
+def config_value_text(
+    value: str | None, default: str | None, empty_means: str | None
+) -> str | None:
+    """What one configuration value is, in words (§220).
+
+    None where nothing is held and the artifact gives empty no meaning: the caller says what it
+    said before. The `AART_NOT_SET` placeholder is not an answer, so it is not compared.
+    """
+
+    if not value:
+        return None if empty_means is None else f"(empty: {empty_means})"
+    if default is None or is_skipped_value(value):
+        return value
+    if is_default_value(value, default):
+        return f"{value} (default)"
+    return f"{value} (changed, default: {default})"
+
+
+def config_value_data(
+    value: str | None, default: str | None, empty_means: str | None
+) -> dict[str, object]:
+    """The machine form of the same facts, added to each configuration value's JSON."""
+
+    data: dict[str, object] = {"default": default, "is_default": is_default_value(value, default)}
+    if empty_means is not None:
+        data["empty_means"] = empty_means
+    return data
+
+
+def validate_config_value(
+    validation: InputValidation | InputChoices | None, value: str
+) -> str | None:
     """Return why the value is unacceptable, or None when it satisfies the rule.
 
     The placeholder is not an answer, so it is not judged as one (§172.3).
@@ -341,6 +451,13 @@ def validate_config_value(validation: InputValidation | None, value: str) -> str
 
     if validation is None or is_skipped_value(value):
         return None
+    if isinstance(validation, InputChoices):
+        parts = validation.parts(value)
+        outside = next((part for part in parts if part not in validation.values), None)
+        if parts and outside is None:
+            return None
+        named = value if outside is None else outside
+        return f'"{named}" is not one of {", ".join(validation.values)}'
     if validation.kind == "identifier":
         return None if _ID_RE.fullmatch(value) else validation.message or "expected an identifier"
     if validation.kind == "pattern":
@@ -379,6 +496,8 @@ class SecretInput:
             # A plausible example trains people to treat credentials as copyable configuration.
             if self.guidance.example is not None:
                 raise ValueError("secret guidance uses a format hint, never an example value")
+            if self.guidance.empty_means is not None:
+                raise ValueError("empty_means is allowed only on kind: config")
 
 
 @dataclass(frozen=True, slots=True)
@@ -389,6 +508,8 @@ class ConfigInput:
     validation: InputValidation | None = None
     guidance: InputGuidance | None = None
     default: str | None = None
+    #: The closed set the value is chosen from (§220); one input has one rule, so never both.
+    choices: InputChoices | None = None
 
     def __post_init__(self) -> None:
         _input_id(self.id, "config input id")
@@ -398,11 +519,29 @@ class ConfigInput:
             raise ValueError("config input validation is invalid")
         if self.guidance is not None and not isinstance(self.guidance, InputGuidance):
             raise ValueError("config input guidance is invalid")
+        if self.choices is not None:
+            if not isinstance(self.choices, InputChoices):
+                raise ValueError("config input choices are invalid")
+            if self.validation is not None:
+                raise ValueError("an input declares choices or validation, never both")
         if self.default is not None:
             _line(self.default, "config default")
-            failure = validate_config_value(self.validation, self.default)
+            failure = validate_config_value(self.rule, self.default)
             if failure is not None:
                 raise ValueError(f"config default is invalid: {failure}")
+            if self.choices is not None and self.choices.multiple:
+                parts = [part.strip() for part in self.default.split(",")]
+                if "" in parts or len(set(parts)) != len(parts):
+                    raise ValueError("config default is invalid: name each option once")
+                object.__setattr__(
+                    self, "default", normalize_config_value(self.choices, self.default)
+                )
+
+    @property
+    def rule(self) -> InputValidation | InputChoices | None:
+        """The one rule a value of this input has to satisfy."""
+
+        return self.choices if self.validation is None else self.validation
 
 
 RuntimeInput: TypeAlias = SecretInput | ConfigInput
@@ -522,7 +661,10 @@ class BoundInputs:
 def _guidance_data(guidance: InputGuidance | None) -> dict[str, object] | None:
     if guidance is None:
         return None
+    # Only when declared, so every input declared before §220 keeps the digest it had.
+    extra = {} if guidance.empty_means is None else {"empty_means": guidance.empty_means}
     return {
+        **extra,
         "description": guidance.description,
         "example": guidance.example,
         "format_hint": guidance.format_hint,
@@ -578,6 +720,13 @@ def input_to_data(value: RuntimeInput) -> dict[str, object]:
                 "pattern": value.validation.pattern,
             }
         )
+        if value.choices is not None:
+            data["choices"] = {
+                "multiple": value.choices.multiple,
+                "options": [
+                    {"label": item.label, "value": item.value} for item in value.choices.options
+                ],
+            }
     return data
 
 

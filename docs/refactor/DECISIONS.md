@@ -13649,3 +13649,32 @@ nothing about sharing a sign-in with the first, so a person learned of it only w
   `tests/artifact_account_e2e_test.py` (install review, text and `--yes`; setup review, text and
   `--yes`; a first install and a reinstall say nothing and run no `status`; an artifact without an
   account never gets the field). Targeted mutations S1 to S7 killed.
+
+## D-545 — Configuration values declare options and what empty means, and the CLI says what each is
+
+§220, INV-346 (approved plan of 2026-12-10, Michał; part 1 of 3).
+
+- **Real fields, no `x-`.** `choices` and `help.empty_means` change what is accepted and stored, so
+  they are fields. aart-cli 0.34 and older refuse a manifest using them; adopting them needs 0.35.
+  Every author-manifest unknown-field refusal now ends `(it may need a newer aart-cli than
+  <running version>)`. The authoring guide says both.
+- **One rule slot.** `ConfigInput.rule` is `validation` or `choices`, never both, and
+  `validate_config_value` takes either, so binding, retained values, configuration edit and the
+  TUI draft check options where they already checked validation. `normalize_config_value` runs
+  where a value becomes stored: command-line answers, answers copied to installations, retained
+  values and configuration edits.
+- **The refusal names the value.** An options refusal quotes the offending value, as the plan
+  asks, unlike a `validation` refusal in a configuration edit. It has passed the credential-shape
+  check first.
+- **`help.label`** may be left out when `empty_means` is declared (the plan's own example has no
+  label); the input id is used. Other `help` blocks still require it.
+- **Unchanged digests.** `choices` and `empty_means` enter `input_to_data` only when declared.
+- **Where values are said.** `consume install`/`update` gain a `Configuration:` block and a
+  `configuration` array in the review and result (per artifact; per installation only where
+  installations differ), because the plan view's `inputs` merge artifacts by input id and the
+  result carried no values. `review.inputs` also gains `is_default` and `empty_means`.
+  `consume inputs list` reads the declarations from each installation's approved object and also
+  lists empty inputs that declare `empty_means`, without a `set` command (B-291).
+- **Skeleton.** `author init` names the new fields in a fourth example input.
+- **Not done.** TUI display (part 2) and TUI editing after review (part 3).
+- **Evidence.** `tests/config_values_test.py`.

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from aart_cli.domain.inputs import SKIPPED_INPUT
+from aart_cli.domain.inputs import SKIPPED_INPUT, ConfigInput
 
 from .consumer_ui import ConsumerActionKind
 from .consumer_views import PLACEHOLDER_STATE, ConfigurationFileView, CredentialRecordView
@@ -153,6 +153,27 @@ def installation_inputs(
     return InstallationInputs(key, values, credentials, documentation)
 
 
+def empty_inputs(
+    declared: tuple[ConfigInput, ...], configurations: tuple[ConfigurationFileView, ...]
+) -> tuple[ConfigInput, ...]:
+    """The inputs left empty that the artifact gives a meaning to being empty (§220).
+
+    None where a file is missing or unreadable: what it holds is not known, so nothing about it is
+    called empty.
+    """
+
+    if any(file.state in {"missing", "unreadable"} for file in configurations):
+        return ()
+    held = {name for file in configurations for name, _ in file.values}
+    return tuple(
+        item
+        for item in declared
+        if item.id.value not in held
+        and item.guidance is not None
+        and item.guidance.empty_means is not None
+    )
+
+
 def credential_state(view: CredentialRecordView) -> str:
     """A credential's state in words, never its value; aart-cli never has the value."""
 
@@ -188,6 +209,7 @@ __all__ = [
     "configuration_identifiers",
     "credential_setting",
     "credential_state",
+    "empty_inputs",
     "installation_inputs",
     "installation_parts",
     "select_installations",

@@ -102,11 +102,13 @@ def _check_config(
         return _policy_failure(
             declared.id, f"config input {declared.id} must not be persisted under effective policy"
         )
-    failure = validate_config_value(declared.validation, source.value)
+    failure = validate_config_value(declared.rule, source.value)
     if failure is not None:
         return _error(
             INPUT_BINDING_INVALID,
-            f"config input {declared.id} is invalid: {failure}",
+            f"{declared.id}: {failure}"
+            if declared.choices is not None
+            else f"config input {declared.id} is invalid: {failure}",
             details=(("input", declared.id.value),),
         )
     return None

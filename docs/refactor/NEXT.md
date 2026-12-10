@@ -1,6 +1,13 @@
 # AART Refactor — Next Work
 
-## Where the work is (2026-12-09, ARTIFACT-ACCOUNT)
+## Where the work is (2026-12-10, CONFIG-VALUES part 1)
+
+**CONFIG-VALUES** (§220, D-545, INV-346): a `kind: config` input may declare `choices` and
+`help.empty_means`; the CLI says whether each value is the default, changed or empty. Part 1 of
+the plan approved on 2026-12-10, not pushed. Next, as separate runs: part 2 (TUI display), then
+part 3 (TUI editing after review). B-291 to B-293 open. Evidence: `tests/config_values_test.py`.
+
+## Where the work was (2026-12-09, ARTIFACT-ACCOUNT)
 
 **ARTIFACT-ACCOUNT** (§219, D-537 to D-540): an MCP that keeps its own sign-in (m365-mcp) declares
 `account` commands; aart-cli drives `status`/`login`/`logout` through the installed launcher and

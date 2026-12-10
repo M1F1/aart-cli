@@ -18,7 +18,12 @@ from enum import Enum
 
 from aart_cli.authoring.skeleton import GENERATED_KINDS
 from aart_cli.domain.configuration_files import configuration_value_problem
-from aart_cli.domain.inputs import SKIPPED_INPUT, InputValidation, validate_config_value
+from aart_cli.domain.inputs import (
+    SKIPPED_INPUT,
+    InputChoices,
+    InputValidation,
+    validate_config_value,
+)
 from aart_cli.domain.publication import RegistryCommitOrigin, suggested_publication_branch
 from aart_cli.domain.registry import RegistryContentMode
 
@@ -277,7 +282,7 @@ class InstallationConfigField:
 
     id: str
     value: str = ""
-    validation: InputValidation | None = None
+    validation: InputValidation | InputChoices | None = None
     accepted: bool = False
     owner: str = ""
     required: bool = True
@@ -289,7 +294,10 @@ class InstallationConfigField:
             or any(character in self.id for character in "\r\n")
             or not isinstance(self.value, str)
             or any(character in self.value for character in "\r\n")
-            or not (self.validation is None or isinstance(self.validation, InputValidation))
+            or not (
+                self.validation is None
+                or isinstance(self.validation, (InputValidation, InputChoices))
+            )
             or not isinstance(self.accepted, bool)
             or not isinstance(self.owner, str)
             or any(character in self.owner for character in "\r\n\t")

@@ -5569,3 +5569,25 @@ know that aart-cli created it (no record says so today) and that the harness doe
 file; deleting a person's configuration file is worse than leaving an empty one. Promotion: a
 receipt that records the settings file and directory as created by the install, and a measured
 rule per harness that an empty file may go.
+
+## B-291 — A value left empty at install cannot be set afterwards
+
+Status: **open**, noncritical (D-545, 2026-12-10). An optional input left empty is not written to
+the configuration file, so `consume inputs set` and the TUI's edit refuse it; `consume inputs
+list` shows it (when it declares `empty_means`) with no command. An installation whose inputs are
+all empty and which has no credential has no file and is not listed at all. Promotion: a user who
+wants to name `send-chats` after installing m365-mcp.
+
+## B-292 — The install review's `inputs` merge artifacts that share an input id
+
+Status: **open**, noncritical (D-545, found 2026-12-10). `application/consumer_session._declared`
+and `_bound` key by input id, so `review.inputs` of a selection with two artifacts declaring
+`tenant` shows one of the two values. `review.configuration` (§220) is per artifact. Promotion: a
+consumer of the JSON that reads `review.inputs` for a Collection.
+
+## B-293 — An empty `--input` value ends in a traceback
+
+Status: **open**, noncritical (found 2026-12-10 by reading the code, predates §220, not
+reproduced). `--input ALIAS/KIND/NAME:INPUT=` reaches `ArtifactAnswer`, whose value check raises
+`ValueError` outside the command's refusal path. Promotion: any report; the fix is a refusal, or
+no answer for an optional input.

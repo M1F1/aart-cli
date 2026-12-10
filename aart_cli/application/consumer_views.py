@@ -35,6 +35,7 @@ from aart_cli.domain.inputs import (
     SKIPPED_INPUT,
     BoundInputs,
     ConfigInput,
+    InputChoices,
     InputValidation,
     PersistedConfigValue,
     PolicyProvidedValue,
@@ -43,6 +44,7 @@ from aart_cli.domain.inputs import (
     SecretInput,
     SecretProviderReference,
     binding_kind,
+    config_value_data,
     validate_config_value,
 )
 from aart_cli.domain.installation_owner import InstallationOwner, compose_installation_key
@@ -940,12 +942,14 @@ class ConfigInputView:
     #: The domain validation rule is retained for an interactive adapter. It is deliberately
     #: omitted from serialized output: the public projection already carries its human hint, while
     #: the form needs the actual rule to refuse every invalid value rather than reimplement it.
-    validation: InputValidation | None = None
+    validation: InputValidation | InputChoices | None = None
     #: Which installation is being asked (D-353). Two rows may share `id` -- one artifact on two
     #: harnesses is two installations and therefore two questions -- so `id` is no longer a row key.
     owner: str = ""
     #: The declaring artifact's documentation link (§197), shown wherever this value is asked for.
     documentation: str | None = None
+    #: What leaving this value empty means to the artifact (§220).
+    empty_means: str | None = None
 
     @property
     def row(self) -> str:
@@ -1102,9 +1106,10 @@ def project_required_inputs(
                 None if bound is None else _config_current(bound.source),
                 bound is not None,
                 None if bound is None else _source_name(bound.source),
-                runtime_input.validation,
+                runtime_input.rule,
                 owner,
                 documentation,
+                None if guidance is None else guidance.empty_means,
             )
         )
     return tuple(projected)
@@ -1334,7 +1339,8 @@ def _input_to_data(input_view: InputView) -> dict[str, object]:
         **common,
         "configured": input_view.configured,
         "current": input_view.current,
-        "default": input_view.default,
+        # §220: `default`, `is_default` and, when declared, `empty_means`.
+        **config_value_data(input_view.current, input_view.default, input_view.empty_means),
         "example": input_view.example,
         "kind": "config",
         "source": input_view.source,

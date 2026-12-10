@@ -27,7 +27,7 @@ from aart_cli.application.receipt_recording import RecordedOutcome, record_lifec
 from aart_cli.domain.configuration_files import parse_configuration_file
 from aart_cli.domain.diagnostics import Diagnostic, DiagnosticCode, Severity
 from aart_cli.domain.identifiers import InputId, ObjectDigest
-from aart_cli.domain.inputs import InputValidation
+from aart_cli.domain.inputs import InputChoices, InputValidation
 from aart_cli.domain.installation_owner import InstallationOwner
 from aart_cli.domain.policies import EffectivePolicy
 from aart_cli.domain.receipts import InstallationReceipt, InstalledRecord
@@ -151,7 +151,7 @@ def prepare_configured_configuration(
     harnesses: tuple[str, ...],
     value: str,
     policy: EffectivePolicy,
-    validation: InputValidation | None = None,
+    validation: InputValidation | InputChoices | None = None,
 ) -> Result[PreparedConfiguredConfiguration]:
     """Read and plan one exact edit, without mutating the installation."""
 

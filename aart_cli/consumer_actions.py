@@ -2841,7 +2841,7 @@ class LocalConsumerActions:
                             # An update's form starts from what the installation holds (§38).
                             held.get((artifact, runtime_input.id.value), runtime_input.default)
                             or "",
-                            runtime_input.validation,
+                            runtime_input.rule,
                             owner=artifact,
                             required=runtime_input.required,
                         )
@@ -3056,6 +3056,31 @@ class LocalConsumerActions:
             ),
         )
 
+    def declared_config_inputs(self) -> dict[str, tuple[ConfigInput, ...]]:
+        """Each installation's declared configuration inputs, by installation key (§220).
+
+        What `consume inputs` needs to say what a held value is. An installation whose approved
+        object cannot be read is left out: its values are then shown without the comparison.
+        """
+
+        host = self._host()
+        inspected = read_installed_inspections(
+            state_root=host.state_root,
+            harness_root=host.harness_root,
+            credential_providers=self._context.credential_providers,
+            scope_roots=host.scope_roots,
+        )
+        if isinstance(inspected, Err):
+            return {}
+        declared: dict[str, tuple[ConfigInput, ...]] = {}
+        for item in inspected.value.inspections:
+            inputs = self._installed_inputs(item.record)
+            if isinstance(inputs, Ok):
+                declared[item.installation] = tuple(
+                    entry for entry in inputs.value if isinstance(entry, ConfigInput)
+                )
+        return declared
+
     def _installed_inputs(self, record: InstalledRecord) -> Result[tuple[RuntimeInput, ...]]:
         """Read an installed artifact's approved input declarations from its immutable object."""
 
@@ -3125,7 +3150,7 @@ class LocalConsumerActions:
             harnesses=command.targets,
             value=value,
             policy=self._context.policy,
-            validation=declared[0].validation,
+            validation=declared[0].rule,
         )
         if isinstance(prepared, Err):
             return self._declined(command, _refusal(prepared.diagnostics))
