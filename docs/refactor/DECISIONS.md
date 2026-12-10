@@ -13671,3 +13671,25 @@ nothing about sharing a sign-in with the first, so a person learned of it only w
   by `doctor --scope user`, as `doctor --repair` already behaved.
 - **Evidence.** `tests/installation_scope_isolation_test.py`; disabling the owner check turns six of
   its eight tests red.
+
+## D-544 — A symlinked spelling of a project is the same project
+
+- **Defect.** D-543's `owner_in_view` compared `owner.root == root` as strings, and `--project`
+  was made absolute with `os.path.abspath`, which keeps symlinks, so `/tmp/x/A` and
+  `/private/tmp/x/A` were two projects.
+- **Decision.** `owner_in_view` stays pure and string-comparing. The edge resolves: the view reader
+  (`_targets_scope_and_profile`) applies `os.path.realpath` to both the requested root and the
+  receipt's owner root before comparing, and the session-ownership check in `consumer_actions`
+  does the same.
+- **Stored root.** New installations store the resolved root. The exception is a directory that
+  already has receipts under another spelling: it keeps that one. `project_root_for`
+  (`io/project_root.py`, over the pure `recorded_spelling`) is how `resolved_paths`, the consumer
+  runtime and the TUI read the project root. A root is part of installation identity and of every
+  recorded destination, so acting on an old receipt under the resolved root made `update` fail
+  with "a previous version was named for ..., which is not being installed". Where both spellings
+  are recorded, the resolved one wins (B-290). The home for user scope is unchanged.
+- **Existing receipts are not rewritten.**
+- **Evidence.** `tests/installation_scope_isolation_test.py`: install through the link or the
+  real path, then status, doctor and uninstall through the other, with a second project kept
+  apart; and a receipt that kept the link spelling, with status, update, doctor and uninstall
+  through either path.

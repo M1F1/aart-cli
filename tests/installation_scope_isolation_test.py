@@ -21,7 +21,11 @@ from unittest import mock
 from aart_cli import cli
 from aart_cli.domain.harness import Scope
 from aart_cli.domain.identifiers import ArtifactIdentity, SourceAlias
-from aart_cli.domain.installation_owner import InstallationOwner, owner_in_view
+from aart_cli.domain.installation_owner import (
+    InstallationOwner,
+    owner_in_view,
+    recorded_spelling,
+)
 from tests.command_line_credentials_and_variables_test import _PromptingStore
 from tests.configured_install_command_e2e_test import _environment
 from tests.fake_account_artifact import COORDINATE, authored
@@ -46,6 +50,18 @@ class OwnerInViewTest(unittest.TestCase):
 
     def test_a_receipt_with_no_owner_is_in_no_root_scoped_view(self) -> None:
         self.assertFalse(owner_in_view(None, scope=Scope.PROJECT, root="/work/A"))
+
+
+class RecordedSpellingTest(unittest.TestCase):
+    def test_a_directory_keeps_the_spelling_its_receipts_use_else_the_resolved_one(self) -> None:
+        link = ("/tmp/x/A", "/private/tmp/x/A")
+        real = ("/private/tmp/x/A", "/private/tmp/x/A")
+        other = ("/work/B", "/work/B")
+        resolved = "/private/tmp/x/A"
+        self.assertEqual(recorded_spelling((), resolved), resolved)
+        self.assertEqual(recorded_spelling((other,), resolved), resolved)
+        self.assertEqual(recorded_spelling((link, other), resolved), "/tmp/x/A")
+        self.assertEqual(recorded_spelling((link, real), resolved), resolved)
 
 
 class InstallationScopeIsolationTest(unittest.TestCase):
@@ -217,6 +233,84 @@ class InstallationScopeIsolationTest(unittest.TestCase):
             code, out = self.cli(env, a, "doctor")
             self.assertEqual(len(json.loads(out)["items"]), 1)
             self.assertTrue(json.loads(out)["repairs"], "A's own doctor still sees its drift")
+
+    def _linked_project(self, env) -> tuple[pathlib.Path, pathlib.Path]:
+        real = env.root / "real"
+        real.mkdir()
+        link = env.root / "link"
+        try:
+            os.symlink(real, link)
+        except (OSError, NotImplementedError, AttributeError):
+            self.skipTest("symlinks are not available here")
+        return real, link
+
+    def test_a_symlinked_spelling_of_a_project_is_the_same_project(self) -> None:
+        for first, second in ((1, 0), (0, 1)):
+            with self.subTest(installed_through="link" if first else "real"):
+                with _environment(authored=authored()) as env:
+                    paths = self._linked_project(env)
+                    other = env.root / "other"
+                    other.mkdir()
+                    for project in (paths[first], other):
+                        code, out = self.cli(
+                            env, project, "consume", "install", COORDINATE,
+                            "--profile", "claude", "--yes",
+                        )  # fmt: skip
+                        self.assertEqual(code, 0, out)
+                    (self.account / "signed-in").write_text("by hand", encoding="utf-8")
+
+                    self.assertEqual(len(self.listed(env, paths[first])), 1, "listed first")
+                    self.assertEqual(len(self.listed(env, paths[second])), 1, "listed second")
+                    code, out = self.cli(env, paths[second], "doctor")
+                    self.assertEqual(len(json.loads(out)["items"]), 1, out)
+
+                    code, out = self.cli(
+                        env, paths[second], "consume", "uninstall", COORDINATE,
+                        "--profile", "claude", "--yes",
+                    )  # fmt: skip
+                    self.assertEqual(code, 0, out)
+                    self.assertEqual(len(json.loads(out)["items"]), 1, out)
+                    self.assertEqual(self.listed(env, paths[first]), [])
+                    self.assertEqual(len(self.listed(env, other)), 1, "other project stays")
+                    self.assertTrue(self.signed_in, "the other project still uses the sign-in")
+
+    def test_a_receipt_that_kept_the_symlinked_spelling_is_acted_on_through_either(self) -> None:
+        for through in (0, 1):
+            with self.subTest(through="link" if through else "real"):
+                with _environment(authored=authored()) as env:
+                    paths = self._linked_project(env)
+                    real, link = paths
+                    # As installed before D-544: the root was made absolute, links kept.
+                    with mock.patch("os.path.realpath", os.path.abspath):
+                        code, out = self.cli(
+                            env, link, "consume", "install", COORDINATE,
+                            "--profile", "claude", "--yes",
+                        )  # fmt: skip
+                    self.assertEqual(code, 0, out)
+                    project = paths[through]
+                    self.assertEqual(len(self.listed(env, project)), 1, "status")
+
+                    code, out = self.cli(
+                        env, project, "consume", "update", COORDINATE,
+                        "--profile", "claude", "--yes",
+                    )  # fmt: skip
+                    self.assertEqual(code, 0, out)
+                    self.assertEqual(len(self.listed(env, project)), 1, "update adds none")
+
+                    (self.account / "signed-in").write_text("by hand", encoding="utf-8")
+                    code, out = self.cli(env, project, "doctor")
+                    self.assertEqual(code, 0, out)
+                    self.assertEqual(len(json.loads(out)["items"]), 1, out)
+                    self.assertEqual(json.loads(out)["repairs"], [], "a spelling is not drift")
+
+                    code, out = self.cli(
+                        env, project, "consume", "uninstall", COORDINATE,
+                        "--profile", "claude", "--yes",
+                    )  # fmt: skip
+                    self.assertEqual(code, 0, out)
+                    self.assertEqual(self.launchers(real), [])
+                    self.assertEqual(self.listed(env, link), [])
+                    self.assertEqual(self.listed(env, real), [])
 
 
 if __name__ == "__main__":

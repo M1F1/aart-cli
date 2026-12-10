@@ -37,6 +37,7 @@ from aart_cli.io.config_store import (
     write_configuration,
 )
 from aart_cli.io.configured_offers import project_configured_registry
+from aart_cli.io.project_root import project_root_for
 from aart_cli.io.source_runtime import observe_configured_source, sync_configured_source
 from aart_cli.io.source_store import (
     read_current_source,
@@ -472,7 +473,7 @@ def load_local_consumer_service(
         return catalog
     security = _registry_security_evidence(catalog.value, tuple(registry_sources), now=now)
     location = InstallLocation(
-        os.path.abspath(project or os.getcwd()),
+        project_root_for(config_paths.data_root, project),
         home,
         config_paths.data_root,
     )

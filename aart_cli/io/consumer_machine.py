@@ -189,7 +189,14 @@ def _targets_scope_and_profile(
     if isinstance(receipt, InstallationReceipt):
         # Where it was installed decides, not only the scope: another project's installation of
         # the same artifact is not this project's (§169.3).
-        if not owner_in_view(receipt.owner, scope=scope, root=harness_root):
+        # Both roots are resolved here, at the edge: a symlinked spelling and the real one name
+        # the same directory (D-544).
+        owner = (
+            replace(receipt.owner, root=os.path.realpath(receipt.owner.root))
+            if receipt.owner is not None
+            else None
+        )
+        if not owner_in_view(owner, scope=scope, root=os.path.realpath(harness_root)):
             return False
         return any(
             registration.target.scope is scope

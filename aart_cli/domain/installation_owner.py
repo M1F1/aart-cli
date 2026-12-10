@@ -53,6 +53,7 @@ __all__ = [
     "installed_name",
     "installed_names",
     "owner_in_view",
+    "recorded_spelling",
 ]
 
 #: The composed name could not be a name the harness would discover. Refused rather than shortened.
@@ -222,6 +223,18 @@ def owner_in_view(owner: InstallationOwner | None, *, scope: Scope, root: str) -
     """
 
     return owner is not None and owner.scope is scope and owner.root == root
+
+
+def recorded_spelling(recorded: tuple[tuple[str, str], ...], resolved: str) -> str:
+    """How to spell one directory: as its receipts already do, else resolved (D-544).
+
+    `recorded` pairs each recorded root with what it resolves to; the caller reads both. A root is
+    part of installation identity and of every destination a receipt names, so a directory first
+    recorded through a symlink keeps that spelling. The resolved one wins where both are recorded.
+    """
+
+    spellings = sorted(root for root, target in recorded if target == resolved)
+    return resolved if not spellings or resolved in spellings else spellings[0]
 
 
 def describe_installation(key: str) -> str:
