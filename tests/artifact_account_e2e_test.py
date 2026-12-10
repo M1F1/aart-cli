@@ -318,6 +318,70 @@ class ArtifactAccountE2ETest(unittest.TestCase):
             self.assertNotIn("logout", self.account.calls())
             self.assertTrue(self.account.signed_in)
 
+    # -- a sign-in shared with another installation (D-542) --------------------------------
+
+    def _shared_line(self, env, harness: str, state: str) -> str:
+        return (
+            f"Sign-in shared with {COORDINATE}@1.0.0 · {harness} · project {env.project.name}: "
+            f"{state}"
+        )
+
+    def test_install_names_the_installation_whose_sign_in_it_shares(self) -> None:
+        with _environment(authored=authored()) as env:
+            self.install(env)
+            self.account.sign_in()
+            argv = ("consume", "install", COORDINATE, "--profile", "opencode")
+
+            code, out, _ = self.run_cli(env, *argv)
+            self.assertEqual(code, 0, out)
+            [shared] = json.loads(out)["shared_sign_in"]
+            self.assertIn("#claude#", shared["installation"])
+            self.assertEqual(shared["state"], "signed in")
+            _, text, _ = self.run_cli(env, *argv, as_json=False)
+            self.assertIn(self._shared_line(env, "claude", "signed in"), text.splitlines())
+
+            code, out, _ = self.run_cli(env, *argv, "--yes")
+            self.assertEqual(code, 0, out)
+            [shared] = json.loads(out)["shared_sign_in"]
+            self.assertIn("#claude#", shared["installation"])
+            self.assertEqual(set(self.account.calls()), {"status"}, "status, and nothing else")
+
+    def test_install_says_nothing_when_no_other_installation_shares_it(self) -> None:
+        with _environment(authored=authored()) as env:
+            code, out, _ = self.run_cli(
+                env, "consume", "install", COORDINATE, "--profile", "claude", "--yes"
+            )
+            self.assertEqual(code, 0, out)
+            self.assertNotIn("shared_sign_in", json.loads(out))
+
+            # The same installation again is itself, not another one sharing its sign-in.
+            code, out, _ = self.run_cli(
+                env, "consume", "install", COORDINATE, "--profile", "claude", "--yes"
+            )
+            self.assertEqual(code, 0, out)
+            self.assertNotIn("shared_sign_in", json.loads(out))
+            self.assertEqual(self.account.calls(), [])
+
+    def test_setup_names_the_installation_whose_sign_in_it_shares(self) -> None:
+        with _environment(authored=authored()) as env:
+            self.install(env, harnesses="claude,opencode")
+            argv = ("consume", "setup", COORDINATE, "--profile", "opencode")
+
+            code, out, _ = self.run_cli(env, *argv)
+            self.assertEqual(code, 0, out)
+            [shared] = json.loads(out)["shared_sign_in"]
+            self.assertIn("#claude#", shared["installation"])
+            self.assertEqual(shared["state"], "not signed in")
+            _, text, _ = self.run_cli(env, *argv, as_json=False)
+            self.assertIn(self._shared_line(env, "claude", "not signed in"), text.splitlines())
+
+            self.account.sign_in()
+            code, out, _ = self.run_cli(env, *argv, "--yes", terminal=True)
+            self.assertEqual(code, 0, out)
+            [shared] = json.loads(out)["shared_sign_in"]
+            self.assertEqual(shared["state"], "signed in")
+            self.assertNotIn("login", self.account.calls())
+
     # -- the launcher ----------------------------------------------------------------------
 
     def test_the_launcher_a_harness_runs_also_runs_the_account_commands(self) -> None:
@@ -359,6 +423,11 @@ class WithoutAnAccountTest(unittest.TestCase):
             self.assertNotIn('"$@"', content)
             self.assertNotIn("shift", content)
 
+            code, out, _ = _run(
+                env, store, "consume", "install", COORDINATE, "--profile", "opencode", "--yes"
+            )
+            self.assertEqual(code, 0, out)
+            self.assertNotIn("shared_sign_in", out)
             code, out, _ = _run(
                 env, store, "consume", "mcp", "test", "--all", "--harness", "claude"
             )

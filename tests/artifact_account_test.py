@@ -15,6 +15,8 @@ from aart_cli.application.artifact_account import (
     login_command,
     plan_sign_outs,
     setup_command,
+    shared_artifact,
+    shared_sign_ins,
     sign_in_line,
     sign_out_review_digest,
 )
@@ -28,7 +30,12 @@ from aart_cli.domain.artifact_account import (
     sign_in_state,
 )
 from aart_cli.domain.harness import Scope
-from aart_cli.domain.identifiers import ArtifactIdentity, ObjectDigest, SourceAlias
+from aart_cli.domain.identifiers import (
+    ArtifactCoordinate,
+    ArtifactIdentity,
+    ObjectDigest,
+    SourceAlias,
+)
 from aart_cli.domain.installation_owner import InstallationOwner
 from aart_cli.domain.launch import launch_contract_to_data
 from aart_cli.domain.result import Err, Ok
@@ -72,6 +79,17 @@ def _view(state: SignInState, reason: str = "exited 3") -> SignInView:
         setup="aart-cli consume setup company/mcp/teams --profile claude --yes",
         login="/work/launch.sh claude login",
     )
+
+
+_SHARING = st.lists(
+    st.tuples(
+        st.sampled_from(("lab", "lab-local")),
+        st.sampled_from(("m365-mcp", "teams")),
+        st.sampled_from(("1.0.0", "1.1.0")),
+        st.sampled_from(("opencode#user#/home", "claude#project#/p")),
+    ).map(lambda t: (f"{t[0]}/mcp/{t[1]}@{t[2]}#{t[3]}", f"mcp/{t[1]}")),
+    max_size=5,
+).map(tuple)
 
 
 class SignInStateTest(unittest.TestCase):
@@ -232,6 +250,60 @@ class SignOutPlanTest(unittest.TestCase):
         else:
             self.assertNotEqual(digest, base)
             self.assertNotEqual(digest, sign_out_review_digest(base, (*keys, "other")))
+
+
+class SharedSignInTest(unittest.TestCase):
+    """D-542: install and setup name the other installations whose sign-in is the same one."""
+
+    _M365 = "lab/mcp/m365-mcp@1.0.0#opencode#user#/home"
+
+    def test_another_harness_of_the_same_artifact_shares_it(self) -> None:
+        subject = ("lab/mcp/m365-mcp@1.0.0#claude#user#/home", "mcp/m365-mcp")
+        self.assertEqual(
+            shared_sign_ins((subject,), ((self._M365, "mcp/m365-mcp"),)), (self._M365,)
+        )
+
+    def test_the_same_installation_at_another_version_is_itself(self) -> None:
+        subject = ("lab/mcp/m365-mcp@1.1.0#opencode#user#/home", "mcp/m365-mcp")
+        self.assertEqual(shared_sign_ins((subject,), ((self._M365, "mcp/m365-mcp"),)), ())
+
+    def test_another_artifact_shares_nothing_and_another_registry_shares_it(self) -> None:
+        installed = (
+            (self._M365, "mcp/m365-mcp"),
+            ("lab/mcp/teams@1.0.0#opencode#user#/home", "mcp/teams"),
+            ("lab-local/mcp/m365-mcp@1.0.0#opencode#user#/home", "mcp/m365-mcp"),
+        )
+        subject = ("lab/mcp/m365-mcp@1.0.0#claude#project#/p", "mcp/m365-mcp")
+        self.assertEqual(
+            shared_sign_ins((subject,), installed),
+            ("lab-local/mcp/m365-mcp@1.0.0#opencode#user#/home", self._M365),
+        )
+        self.assertEqual(shared_sign_ins((), installed), ())
+
+    def test_the_artifact_is_its_kind_and_name_from_any_registry(self) -> None:
+        coordinate = ArtifactCoordinate(
+            SourceAlias("lab"), ArtifactIdentity("mcp", "m365-mcp"), "1.0.0"
+        )
+        self.assertEqual(shared_artifact(coordinate), "mcp/m365-mcp")
+
+    @_EXECUTORS
+    @given(_SHARING, _SHARING)
+    def test_names_only_other_installed_installations_of_a_subject_artifact(
+        self, subjects, installed
+    ) -> None:
+        shared = shared_sign_ins(subjects, installed)
+
+        self.assertEqual(list(shared), sorted(set(shared)))
+        own = {key.split("@")[0] + "#" + key.partition("#")[2] for key, _ in subjects}
+        artifacts = {artifact for _, artifact in subjects}
+        for key in shared:
+            self.assertIn(key, {k for k, _ in installed})
+            self.assertNotIn(key.split("@")[0] + "#" + key.partition("#")[2], own)
+            self.assertTrue(any(k == key and a in artifacts for k, a in installed))
+        for key, artifact in installed:
+            unversioned = key.split("@")[0] + "#" + key.partition("#")[2]
+            if artifact in artifacts and unversioned not in own:
+                self.assertIn(key, shared)
 
 
 class SignOutDigestTest(unittest.TestCase):

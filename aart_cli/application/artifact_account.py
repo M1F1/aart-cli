@@ -14,7 +14,7 @@ from dataclasses import dataclass
 
 from aart_cli.application.mcp_smoke import SmokeOutcome, SmokeStage, SmokeStageResult
 from aart_cli.domain.artifact_account import SignInState
-from aart_cli.domain.identifiers import ObjectDigest
+from aart_cli.domain.identifiers import ArtifactCoordinate, ObjectDigest
 from aart_cli.domain.installation_owner import InstallationOwner
 
 __all__ = [
@@ -25,6 +25,8 @@ __all__ = [
     "login_command",
     "plan_sign_outs",
     "setup_command",
+    "shared_artifact",
+    "shared_sign_ins",
     "sign_in_line",
     "sign_out_review_digest",
 ]
@@ -193,3 +195,40 @@ def sign_out_review_digest(base: ObjectDigest, sign_outs: tuple[str, ...]) -> Ob
         return base
     text = "\n".join((str(base), *sign_outs)) + "\n"
     return ObjectDigest("sha256", hashlib.sha256(text.encode("utf-8")).hexdigest())
+
+
+def shared_artifact(coordinate: ArtifactCoordinate) -> str:
+    """An artifact's kind and name, the same from any Registry: what one sign-in may be shared by."""
+
+    return f"{coordinate.artifact.kind}/{coordinate.artifact.name}"
+
+
+def _unversioned(key: str) -> str:
+    """An installation key without its version: the same installation before and after an update."""
+
+    coordinate, separator, owner = key.partition("#")
+    return coordinate.partition("@")[0] + separator + owner
+
+
+def shared_sign_ins(
+    subjects: tuple[tuple[str, str], ...], installed: tuple[tuple[str, str], ...]
+) -> tuple[str, ...]:
+    """The installed installations whose sign-in the `subjects` would share, sorted (D-542).
+
+    Both are `(installation key, artifact)` pairs, as for `plan_sign_outs`: `subjects` are the
+    account-declaring installations an install or setup acts on, `installed` the account-declaring
+    installations already on this machine. Another installation of a subject's artifact shares its
+    sign-in, because the sign-in is the artifact's; a subject itself, at whatever version, does not.
+    """
+
+    artifacts = {artifact for _, artifact in subjects}
+    own = {_unversioned(key) for key, _ in subjects}
+    return tuple(
+        sorted(
+            {
+                key
+                for key, artifact in installed
+                if artifact in artifacts and _unversioned(key) not in own
+            }
+        )
+    )

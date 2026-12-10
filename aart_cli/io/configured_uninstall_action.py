@@ -17,7 +17,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 
-from aart_cli.application.artifact_account import login_command, plan_sign_outs
+from aart_cli.application.artifact_account import login_command, plan_sign_outs, shared_artifact
 from aart_cli.application.consumer_session import ConsumerMachine
 from aart_cli.application.execution import (
     EffectInterpreter,
@@ -280,7 +280,7 @@ def prepare_configured_uninstall(
 def _artifact(record: InstalledRecord) -> str:
     """An artifact's kind and name, the same from any Registry: what one sign-in may be shared by."""
 
-    return f"{record.coordinate.artifact.kind}/{record.coordinate.artifact.name}"
+    return shared_artifact(record.coordinate)
 
 
 def _sign_outs(

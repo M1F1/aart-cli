@@ -12,9 +12,20 @@ import os
 import sys
 from typing import Callable, Iterable
 
-from aart_cli.application.artifact_account import SignInView, login_command, sign_in_line
+from aart_cli.application.artifact_account import (
+    SignInView,
+    login_command,
+    shared_artifact,
+    shared_sign_ins,
+    sign_in_line,
+)
+from aart_cli.application.installation_offer import ArtifactPlacement
 from aart_cli.domain.artifact_account import SignInState
-from aart_cli.domain.installation_owner import describe_installation, installation_key
+from aart_cli.domain.installation_owner import (
+    InstallationOwner,
+    describe_installation,
+    installation_key,
+)
 from aart_cli.domain.receipts import InstalledRecord
 from aart_cli.domain.result import Err
 from aart_cli.io.artifact_account import (
@@ -29,8 +40,12 @@ from aart_cli.io.terminal_briefing import terminal_present
 
 __all__ = [
     "account_installations",
+    "account_subjects",
+    "installing_accounts",
+    "shared_sign_in",
     "installation_sign_ins",
     "setup_sign_in",
+    "setup_sign_in_report",
     "sign_out_report",
     "sign_out_review",
     "sign_in_section",
@@ -197,3 +212,81 @@ def sign_out_report(
                 f"documentation says how to remove it by hand. The command was: {item.command}"
             )
     return data, tuple(lines)
+
+
+def account_subjects(accounts: tuple[InstalledAccount, ...]) -> tuple[tuple[str, str], ...]:
+    """The `(installation key, artifact)` pair of each installation a setup signs in."""
+
+    return tuple(
+        (
+            installation_key(item.record.coordinate, item.record.receipt.owner),
+            shared_artifact(item.record.coordinate),
+        )
+        for item in accounts
+    )
+
+
+def installing_accounts(
+    placements: tuple[ArtifactPlacement, ...], owners: tuple[InstallationOwner, ...]
+) -> tuple[tuple[str, str], ...]:
+    """The `(installation key, artifact)` pair of each installation an install creates whose
+    artifact keeps its own sign-in: the ones whose launcher forwards its arguments (§219)."""
+
+    return tuple(
+        (
+            installation_key(placement.artifact.version.coordinate, owner),
+            shared_artifact(placement.artifact.version.coordinate),
+        )
+        for placement, owner in zip(placements, owners, strict=False)
+        if placement.description.contract is not None
+        and placement.description.contract.forwards_arguments
+    )
+
+
+def shared_sign_in(
+    data_root: str, subjects: tuple[tuple[str, str], ...]
+) -> tuple[list[dict[str, object]], tuple[str, ...]]:
+    """Edge: ask `status` of each other installation whose sign-in the `subjects` share (D-542).
+
+    Said in the uninstall's style -- which installation, and its state -- so a person installing
+    or setting up a second installation knows it signs in, and is later signed out, as one with
+    them. Nothing is said, and nothing is run, where no other installation shares it.
+    """
+
+    if not subjects:
+        return [], ()
+    records = LocalReceiptStore(os.path.join(data_root, "state")).installations()
+    if isinstance(records, Err):
+        return [], ()
+    artifacts = {artifact for _, artifact in subjects}
+    accounts = account_installations(
+        (record for record in records.value if shared_artifact(record.coordinate) in artifacts),
+        data_root,
+    )
+    by_key = dict(zip((key for key, _ in account_subjects(accounts)), accounts, strict=True))
+    others = shared_sign_ins(
+        subjects,
+        tuple((key, shared_artifact(item.record.coordinate)) for key, item in by_key.items()),
+    )
+    views = sign_in_views(tuple(by_key[key] for key in others))
+    return [view.to_data() for view in views], tuple(
+        f"Sign-in shared with {describe_installation(view.installation)}: {view.state.value}"
+        for view in views
+    )
+
+
+def setup_sign_in_report(
+    accounts: tuple[InstalledAccount, ...], data_root: str, *, confirmed: bool
+) -> tuple[dict[str, object], tuple[str, ...], bool]:
+    """Edge: what `consume setup` reports about sign-ins, as payload fields, lines and whether
+    every installation is signed in: `setup_sign_in`, then who else shares it (D-542). Nothing,
+    and nothing run, where no installation keeps its own sign-in."""
+
+    if not accounts:
+        return {}, (), True
+    signing, lines, signed_in = setup_sign_in(accounts, confirmed=confirmed)
+    shared, shared_lines = shared_sign_in(data_root, account_subjects(accounts))
+    fields: dict[str, object] = {"sign_in": signing}
+    if shared:
+        fields["shared_sign_in"] = shared
+    return fields, lines + shared_lines, signed_in
