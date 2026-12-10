@@ -3231,6 +3231,10 @@ def run_consumer_shell(
             ConsumerUiEventKind.SEARCH,
             ConsumerUiEventKind.SEARCH_CLOSE,
             ConsumerUiEventKind.TOGGLE_EVERYWHERE,
+            # D-548: `[e]` and Esc on a form held in place empty the rows and emit no
+            # LOAD_SCREEN, so the shell is what gives the form its rows again.
+            ConsumerUiEventKind.EDIT_VALUES,
+            ConsumerUiEventKind.BACK,
         }
     )
     current = _reload(active_source, current, entering=True)

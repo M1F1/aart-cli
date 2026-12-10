@@ -350,6 +350,10 @@ class InstallationConfigField:
     def problem(self) -> str | None:
         if self._unchosen:
             return "choose one option"
+        if not self.required and not self.value:
+            # D-548: empty is a valid answer for an optional field (what `empty_means` says, or the
+            # artifact's own default); there is nothing to refuse.
+            return None
         return configuration_value_problem(self.value) or validate_config_value(
             self.validation, self.value
         )

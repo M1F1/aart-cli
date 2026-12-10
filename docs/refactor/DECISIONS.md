@@ -13769,3 +13769,21 @@ nothing about sharing a sign-in with the first, so a person learned of it only w
 - **Evidence.** `tests/config_values_tui_test.py` (`EditValuesTest`, `EditValuesInstallTest`). The
   real-install e2e modules could not run here: creating a Python environment fails in this sandbox
   (`ensurepip`), which is unrelated to the change (B-297).
+
+## D-548 — The form `[e]` opens gets its rows from the shell, and an optional empty field has no problem
+
+§161.5 07, §172.4, §220 (fix after D-547; extends D-547, which stays as written).
+
+- **Rows.** `_edit_values` empties `rows` and, on 07 and 16, emits no `LOAD_SCREEN`, so nothing
+  gave the form its rows (no `>`, dead keys, a legend without Continue or `[d]`). Esc closing the
+  form in place had the same gap. `run_consumer_shell` now reloads the rows after `EDIT_VALUES`
+  and `BACK`, as it does after a search; `_set_rows` puts the cursor on the first field as for
+  05 -> 07. Ready already emitted `LOAD_SCREEN`. The reducer tests passed because they set the
+  rows themselves; `EditValuesInTheTerminalTest` drives `run_consumer_shell` with a scripted
+  terminal over 07, Ready and 16.
+- **Optional empty.** `InstallationConfigField.problem` is `None` for an optional field with no
+  value (not an unchosen single choice): empty means what `empty_means` says, or that the
+  artifact's default applies. A required field without value or default keeps "a value is
+  needed" and blocks Continue. The summary and 16 draw through the same field, so they follow.
+- **Evidence.** `tests/config_values_tui_test.py` (`EditValuesInTheTerminalTest`,
+  `OptionalEmptyTest`).

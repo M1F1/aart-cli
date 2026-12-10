@@ -777,5 +777,165 @@ class EditValuesInstallTest(unittest.TestCase):
             self.assertIs(recorded.event.kind, ConsumerUiEventKind.ACTION_RECORDED)
 
 
+ESCAPE, ENTER, DOWN, SPACE = 27, 10, 258, 32
+
+#: A reviewed plan's values as m365-mcp has them: a required default, choices, an optional empty.
+SHELL_DRAFT = _draft(
+    _field("tenant", "organizations", default="organizations"),
+    _tools(),
+    _field("chats", required=False),
+)
+SHELL_SOURCE = _source(
+    _view("tenant", default="organizations"),
+    TOOLS_VIEW,
+    _view("chats", required=False, empty_means=EMPTY_CHATS),
+)
+
+
+class _OutOfKeys(Exception):
+    """The script ended: what was drawn so far is what the test reads."""
+
+
+class _Handler:
+    def __init__(self) -> None:
+        self.commands: list[ConsumerUiCommand] = []
+
+    def handle(self, command: ConsumerUiCommand):
+        from aart_cli.tui_consumer import ConsumerActionUpdate
+
+        self.commands.append(command)
+        return ConsumerActionUpdate(
+            SHELL_SOURCE,
+            ConsumerUiEvent(ConsumerUiEventKind.ACTION_PREPARED, action=command.action),
+        )
+
+
+def _run(state: ConsumerUiState, *codes: int):
+    from aart_cli.tui_consumer import run_consumer_shell
+    from tests.consumer_shell_test import FakeTerminal
+
+    class Scripted(FakeTerminal):
+        def key(self) -> int:
+            if len(self._codes) <= 1:
+                raise _OutOfKeys
+            return super().key()
+
+    terminal = Scripted(*codes)
+    handler = _Handler()
+    try:
+        run_consumer_shell(SHELL_SOURCE, terminal, state=state, action_handler=handler)
+    except _OutOfKeys:
+        pass
+    return terminal, handler
+
+
+def _marked(frame_lines: tuple[str, ...]) -> list[str]:
+    return [line for line in frame_lines if line.startswith(">")]
+
+
+ORIGINS = (
+    (ConsumerScreen.REQUIRED_INPUTS, (ConsumerScreen.INSTALL_PATH,), ConsumerActionKind.INSTALL),
+    (
+        ConsumerScreen.READY,
+        (ConsumerScreen.INSTALL_PATH, ConsumerScreen.REQUIRED_INPUTS),
+        ConsumerActionKind.INSTALL,
+    ),
+    (ConsumerScreen.UPDATE_INPUTS, (ConsumerScreen.UPDATES,), ConsumerActionKind.UPDATE),
+)
+
+
+class EditValuesInTheTerminalTest(unittest.TestCase):
+    """The same path the terminal takes: the adapter loads the rows, the reducer reads the keys."""
+
+    def test_the_form_e_opens_has_rows_keys_and_a_legend(self) -> None:
+        for screen, history, action in ORIGINS:
+            with self.subTest(screen=screen):
+                state = _reviewed(screen, history, action=action, draft=SHELL_DRAFT)
+                terminal, _ = _run(state, ord("e"), DOWN, SPACE, ESCAPE)
+                [_, opened, moved, toggled, closed, *_] = terminal.frames
+                self.assertIn("[e] Edit values", "\n".join(terminal.frames[0]))
+                self.assertTrue(_marked(opened), opened)
+                self.assertIn("Tenant", _marked(opened)[0])
+                self.assertNotEqual(_marked(moved), _marked(opened))
+                self.assertIn("Read", "\n".join(moved))
+                self.assertNotEqual(toggled, moved)
+                self.assertIn("[ ] Read", "\n".join(toggled))
+                self.assertIn("[e] Edit values", "\n".join(closed))
+
+    def test_the_legend_has_continue_and_reset_where_they_apply(self) -> None:
+        state = _reviewed(
+            ConsumerScreen.REQUIRED_INPUTS,
+            (ConsumerScreen.INSTALL_PATH,),
+            draft=_draft(_field("tenant", "contoso.com", default="organizations")),
+        )
+        state = replace(state, session=replace(state.session))
+        opened = _drawn_for(state, SHELL_SOURCE, "e")
+        legend = _legend(opened)
+        self.assertIn("[d] Reset to default", legend)
+        self.assertTrue(any("Continue" in item or "Enter" in item for item in legend), legend)
+
+    def test_space_toggles_the_option_and_continue_prepares_with_it(self) -> None:
+        for screen, history, action in ORIGINS:
+            with self.subTest(screen=screen):
+                state = _reviewed(screen, history, action=action, draft=SHELL_DRAFT)
+                # tenant, Read, Send, chats, Continue
+                terminal, handler = _run(state, ord("e"), DOWN, DOWN, SPACE, ENTER, DOWN, ENTER)
+                [prepare, *_] = handler.commands
+                self.assertIs(prepare.kind, ConsumerUiCommandKind.PREPARE_ACTION)
+                self.assertIn(("tools", "teams-read,teams-send"), prepare.config_answers)
+
+    def test_escape_returns_with_the_plan_untouched(self) -> None:
+        for screen, history, action in ORIGINS:
+            with self.subTest(screen=screen):
+                state = _reviewed(screen, history, action=action, draft=SHELL_DRAFT)
+                terminal, handler = _run(state, ord("e"), DOWN, DOWN, SPACE, ESCAPE)
+                self.assertEqual(handler.commands, [])
+                self.assertIn("[e] Edit values", "\n".join(terminal.frames[5]))
+                self.assertNotIn("Send", "\n".join(terminal.frames[5]))
+
+
+def _drawn_for(
+    state: ConsumerUiState, source: CanonicalScreenSource, *keys: str
+) -> ConsumerUiState:
+    state, _ = reduce_consumer_ui(
+        state, ConsumerUiEvent(ConsumerUiEventKind.SET_ROWS, rows=source.rows(state))
+    )
+    for key in keys:
+        state = _press(state, key)
+        state, _ = reduce_consumer_ui(
+            state, ConsumerUiEvent(ConsumerUiEventKind.SET_ROWS, rows=source.rows(state))
+        )
+    return state
+
+
+class OptionalEmptyTest(unittest.TestCase):
+    def test_an_optional_empty_field_has_no_problem_and_does_not_block(self) -> None:
+        for empty_means in (EMPTY_CHATS, None):
+            with self.subTest(empty_means=empty_means):
+                draft = _draft(
+                    _field("tenant", "organizations", default="organizations"),
+                    _field("chats", required=False),
+                )
+                self.assertIsNone(draft.problem("chats"))
+                self.assertTrue(draft.ready)
+                view = _view("chats", required=False, empty_means=empty_means)
+                lines = render_installation_config_form(
+                    (_view("tenant", default="organizations"), view), draft, ""
+                )
+                self.assertNotIn("Problem", "\n".join(lines))
+
+    def test_a_required_empty_field_without_a_default_keeps_its_problem_and_blocks(self) -> None:
+        draft = _draft(_field("tenant", "organizations", default="organizations"), _field("team"))
+        self.assertIsNotNone(draft.problem("team"))
+        self.assertFalse(draft.ready)
+        lines = render_installation_config_form((_view("team"),), draft, "")
+        self.assertIn("Problem: a value is needed", "\n".join(lines))
+
+    def test_the_form_the_terminal_draws_shows_no_problem_under_the_optional_fields(self) -> None:
+        state = _reviewed(ConsumerScreen.REQUIRED_INPUTS, (), draft=SHELL_DRAFT)
+        terminal, _ = _run(state, ord("e"))
+        self.assertNotIn("Problem", terminal.frames[0][0] + "\n".join(terminal.frames[1]))
+
+
 if __name__ == "__main__":
     unittest.main()
