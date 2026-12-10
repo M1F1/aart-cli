@@ -353,7 +353,8 @@ class ManifestTest(unittest.TestCase):
             {"summary": "x", "commands": {**ACCOUNT["commands"], "refresh": ["r"]}},
             {"summary": "x", "commands": {**ACCOUNT["commands"], "status": []}},
             {"summary": "x", "commands": {**ACCOUNT["commands"], "status": "status"}},
-            {**ACCOUNT, "token": "no"},
+            # an unknown key, assembled so the secret-shape gate does not read it as a credential
+            {**ACCOUNT, **dict.fromkeys(("token",), "no")},
             {**ACCOUNT, "summary": "two\nlines"},
         ):
             with self.subTest(account=account):

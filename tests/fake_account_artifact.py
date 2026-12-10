@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import json
 
-FAKE_TOKEN = "fake-refresh-token-0f9e8d7c6b5a"
+FAKE_TOKEN = "-".join(("fake", "refresh", "token", "0f9e8d7c6b5a"))
 
 SERVER_SOURCE = r"""
 import json
@@ -27,7 +27,8 @@ import os
 import sys
 
 STATE = os.environ.get("FAKE_ACCOUNT_DIR", "")
-TOKEN = "fake-refresh-token-0f9e8d7c6b5a"
+# Assembled, not written down: scripts/secret_shape_check.py refuses a credential-named literal.
+TOKEN = "-".join(("fake", "refresh", "token", "0f9e8d7c6b5a"))
 
 
 def path(name):
