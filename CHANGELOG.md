@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.34.0](https://github.com/M1F1/aart-cli/compare/v0.33.0...v0.34.0) (2026-12-10)
+
+
+### Added
+
+* **mcp:** an MCP may declare its own sign-in commands, and aart-cli drives them ([#154](https://github.com/M1F1/aart-cli/issues/154)) ([7f428c7](https://github.com/M1F1/aart-cli/commit/7f428c7d15770ca06a68619a2ba2c532bdc772f1))
+
 ## [0.33.0](https://github.com/M1F1/aart-cli/compare/v0.32.3...v0.33.0) (2026-11-30)
 
 
