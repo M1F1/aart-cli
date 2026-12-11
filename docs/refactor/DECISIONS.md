@@ -13873,3 +13873,21 @@ they said `set` and the TUI edit only a stored value.
   `canonical`, passed from the TUI edge as `os.path.realpath` (D-544), so `/var/...` and
   `/private/var/...` are one project. Evidence:
   `RootRuleTest.test_this_environment_keeps_what_names_no_owner_and_follows_the_edge_spelling`.
+
+## D-552 — An installation without a configuration file says so, and names uninstall then install
+
+§220, §172.4 (B-298 narrowed; amends D-550's "it needs an update").
+
+- **Defect.** For an installation 0.34 made with nothing stored, `consume inputs set` said the
+  artifact has no such input, and `list` printed only the header.
+- **Rule.** The pure `installation_inputs` takes the declared config inputs: declared and no
+  configuration file is `unfiled`, each input holding nothing. `set` refuses a declared input with
+  that reason; an undeclared one keeps the old message. `list` shows the inputs with their marks,
+  one line with the way out, and in JSON `reinstall` (two commands), with `command` and `path` null.
+- **The way out** (`reinstall_commands`): `consume uninstall`, then `consume install`, with that
+  installation's harness, scope and project. An update or an install over it writes the file and a
+  launcher that needs the harness argument, but leaves the harness entry without it (B-299), so the
+  server would not start. Uninstall deletes the installation's credentials (§208), which is said
+  when it has any.
+- **TUI.** Not changed (B-298).
+- **Evidence.** `tests/config_values_test.py` (`NoConfigurationFileTest`, `ReinstallRuleTest`).

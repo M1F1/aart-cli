@@ -5645,7 +5645,29 @@ install's sources for this reason instead of the file. Promotion: a gate that ru
 
 ## B-298 — An installation made without a configuration file cannot gain one by an edit
 
-Status: **open**, noncritical (D-550, found 2026-12-11). 0.34 wrote no configuration file, and the
-registration named no harness, when an artifact declared only optional config inputs and none was
-stored. `consume inputs set` finds no file for it, and refuses; an update writes the file. Promotion:
-a user who installed such an artifact on 0.34 and wants to set a value without updating.
+Status: **open** (narrowed by D-552), noncritical (D-550, found 2026-12-11). 0.34 wrote no
+configuration file, and the registration named no harness, when an artifact declared only optional
+config inputs and none was stored. `consume inputs set` and `list` now say so and name the commands
+that fix it: `consume uninstall`, then `consume install`. Still open:
+
+- The edit does not create the file and rewrite the registration.
+- An update (same or newer version) and an install over the installation do write the file, but
+  not the registration (B-299), so they are not offered. D-550's "it needs an update" was wrong.
+- TUI 22/22a still do not list such an installation (with a stored credential they list only the
+  credential). Their rows come from configuration file views, which need a file path, so listing it
+  needs a new kind of row.
+
+Promotion: a user who wants to set a value without uninstalling.
+
+## B-299 — An update of an installation without a harness argument leaves a server that does not start
+
+Status: **open**, should be fixed before the next release (found 2026-12-11 during B-298). For the
+installations of B-298, `consume update` and `consume install` over them rewrite the launcher, which
+now requires the harness as its first argument, but not the harness entry, whose arguments stay
+empty: observation compares a registration's command and not its arguments
+(`application/installed_state.py`). The command reports success and the server then exits 76,
+"was started without the harness it belongs to". Reproduced for claude with an update to the same
+and to a newer version:
+`tests/config_values_test.py`
+(`NoConfigurationFileTest.test_an_update_alone_does_not_give_a_server_that_starts` holds the same
+version). The way out for a broken one is uninstall, then install.

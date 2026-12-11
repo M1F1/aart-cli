@@ -9,6 +9,7 @@ of a credential; the views it takes are the ones the machine was already measure
 
 from __future__ import annotations
 
+import shlex
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -160,6 +161,9 @@ class InstallationInputs:
     configuration: tuple[ConfigurationValue, ...]
     credentials: tuple[CredentialRecordView, ...]
     documentation: str = ""
+    #: The artifact declares configuration inputs and the installation has no configuration file,
+    #: so none of them can be set in place (B-298).
+    unfiled: bool = False
 
     @property
     def coordinate(self) -> str:
@@ -202,9 +206,26 @@ def installation_inputs(
     configurations: tuple[ConfigurationFileView, ...],
     credentials: tuple[CredentialRecordView, ...],
     documentation: str = "",
+    declared: tuple[str, ...] = (),
 ) -> InstallationInputs:
-    """Project one installation's measured configuration files and credentials (§161.8)."""
+    """Project one installation's measured configuration files and credentials (§161.8).
 
+    `declared` names the artifact's configuration inputs. An installation with no configuration
+    file at all (aart-cli 0.34 wrote none when nothing was stored) still has them, holding nothing.
+    """
+
+    if declared and not configurations:
+        harness = installation_parts(key)[1]
+        return InstallationInputs(
+            key,
+            tuple(
+                ConfigurationValue(identifier, None, "", "no-file", harness)
+                for identifier in sorted(declared)
+            ),
+            credentials,
+            documentation,
+            unfiled=True,
+        )
     values = tuple(
         ConfigurationValue(
             identifier, dict(file.values).get(identifier), file.path, file.state, file.harness
@@ -214,6 +235,28 @@ def installation_inputs(
         if identifier in file.inputs or identifier in dict(file.values)
     )
     return InstallationInputs(key, values, credentials, documentation)
+
+
+def reinstall_commands(key: str) -> tuple[str, str]:
+    """The uninstall and install that give an installation its configuration file again (B-298).
+
+    Both are needed: an update, or an install over what is there, writes the file but leaves the
+    harness entry without the harness argument, and the new launcher then refuses to start.
+    """
+
+    coordinate, label, scope, root = installation_parts(key)
+    words = [coordinate.partition("@")[0]]
+    if label:
+        words += ["--profile", label.partition("+")[0]]
+    if scope:
+        words += ["--scope", scope]
+    if scope == "project" and root:
+        words += ["--project", root]
+    uninstall, install = (
+        " ".join(shlex.quote(word) for word in ("aart-cli", "consume", action, *words, "--yes"))
+        for action in ("uninstall", "install")
+    )
+    return uninstall, install
 
 
 def credential_state(view: CredentialRecordView) -> str:
@@ -253,5 +296,6 @@ __all__ = [
     "credential_state",
     "installation_inputs",
     "installation_parts",
+    "reinstall_commands",
     "select_installations",
 ]

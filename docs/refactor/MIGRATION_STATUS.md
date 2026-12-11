@@ -4,6 +4,11 @@ This file is a chronological evidence log, newest first. Earlier VERIFIED states
 contract tested then. Current obligations are in `NEXT.md`, `plan.json` and
 `INVARIANT_TRACEABILITY.md`; earlier sharing/path allowances are superseded by §169/D-332–D-335.
 
+**2026-12-11, B-298 (D-552): an installation without a configuration file says so and how to fix it.**
+`consume inputs set` gives that reason and `list` shows the declared inputs; both name uninstall
+then install, because an update leaves a server that does not start (B-299, open). Evidence:
+`tests/config_values_test.py`.
+
 **2026-12-10, CONFIG-VALUES part 3 (§172.4, D-547): config values can be changed from every screen that shows them before installing.**
 `[e] Edit values` on 07 as a summary, Ready, the Default path and 16 opens the form on the plan's
 values; Continue prepares the plan again with the new answers, Esc leaves it unchanged. Evidence:

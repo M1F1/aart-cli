@@ -1,6 +1,13 @@
 # AART Refactor — Next Work
 
-## Where the work is (2026-12-11, B-291 fix before the release)
+## Where the work is (2026-12-11, B-298 message)
+
+**B-298 narrowed** (D-552): `consume inputs set` and `list` say that an installation has no
+configuration file and name uninstall then install. **B-299 should be fixed before the next
+release:** updating such an installation leaves a server that does not start. Not pushed.
+Evidence: `tests/config_values_test.py`.
+
+## Where the work was (2026-12-11, B-291 fix before the release)
 
 **B-291 done** (D-550): any declared config input can be set after install (CLI and 22/22a), the
 launcher passes every declared input (an empty optional one is not passed), and a configuration

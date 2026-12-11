@@ -13407,6 +13407,10 @@ in §172.4 (D-546); editing them after the review is not specified yet.
   so the server's own default applies. A configuration edit of an input an older launcher does
   not read rewrites the launcher in the same reviewed change (the review says so, and the receipt's
   launcher digest follows).
+- **An installation without a configuration file says so** (D-552). aart-cli 0.34 wrote none when
+  nothing was stored. `consume inputs set` refuses a declared input of such an installation for that
+  reason, and `consume inputs list` lists its declared inputs with their marks; both name the
+  commands that make them settable (uninstall, then install).
 
 **INV-346 — A value outside the declared options is never stored.** For an input that declares
 `choices`, every value aart-cli writes to a configuration file is made of those options, in the

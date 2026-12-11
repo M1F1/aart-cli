@@ -34,6 +34,7 @@ from .application.credentials_and_variables import (
     credential_state,
     installation_inputs,
     installation_parts,
+    reinstall_commands,
     select_installations,
 )
 from .commands._artifact_account import installation_sign_ins
@@ -137,7 +138,9 @@ def run(request: Request) -> int:
         return _refuse(request, operation, refusal)
 
 
-def _inputs(actions: LocalConsumerActions, key: str) -> InstallationInputs:
+def _inputs(
+    actions: LocalConsumerActions, key: str, declared: tuple[ConfigInput, ...]
+) -> InstallationInputs:
     """One installation's inputs, from the screens the TUI draws Credentials and variables from."""
 
     screens = actions.source().screens
@@ -146,6 +149,7 @@ def _inputs(actions: LocalConsumerActions, key: str) -> InstallationInputs:
         screens.configurations_for(key),
         screens.credentials_for(key),
         screens.documentation_for(key),
+        tuple(item.id.value for item in declared),
     )
 
 
@@ -159,7 +163,8 @@ def _one_installation(request: Request, actions: LocalConsumerActions) -> Instal
         request.inputs_scope or "",
         _roots(request, actions),
     )
-    keys = _installations(actions, actions.declared_config_inputs())
+    declarations = actions.declared_config_inputs()
+    keys = _installations(actions, declarations)
     chosen = select_installations(keys, selector, os.path.realpath)
     if not chosen:
         raise _Refusal(
@@ -171,7 +176,7 @@ def _one_installation(request: Request, actions: LocalConsumerActions) -> Instal
             f"{coordinate} is installed more than once; name one installation",
             *(f"{describe_installation(key)}: {_selection_flags(key)}" for key in chosen),
         )
-    return _inputs(actions, chosen[0])
+    return _inputs(actions, chosen[0], declarations.get(chosen[0], ()))
 
 
 def _roots(request: Request, actions: LocalConsumerActions) -> tuple[tuple[str, str], ...]:
@@ -246,8 +251,9 @@ def _list(request: Request, actions: LocalConsumerActions) -> int:
     lines: list[str] = []
     signed = _sign_ins(request, frozenset(named))
     for key in (item for item in keys if item in named):
-        inputs = _inputs(actions, key)
+        inputs = _inputs(actions, key, declarations.get(key, ()))
         declared = {item.id.value: item for item in declarations.get(key, ())}
+        reinstall = reinstall_commands(key) if inputs.unfiled else ()
         documents.append(
             {
                 "installation": key,
@@ -264,9 +270,11 @@ def _list(request: Request, actions: LocalConsumerActions) -> int:
                             # the same command as for any value (D-550).
                             "value": _effective(declared.get(item.input), item),
                             "placeholder": item.placeholder,
-                            "path": item.path,
+                            "path": item.path or None,
                             "state": item.state,
-                            "command": _command("set", key, f"{item.input}=VALUE"),
+                            "command": None
+                            if inputs.unfiled
+                            else _command("set", key, f"{item.input}=VALUE"),
                             **_value_facts(
                                 declared.get(item.input),
                                 item.value,
@@ -289,6 +297,7 @@ def _list(request: Request, actions: LocalConsumerActions) -> int:
                     for item in inputs.credentials
                 ],
                 **({"sign_in": signed[key].to_data()} if key in signed else {}),
+                **({"reinstall": list(reinstall)} if reinstall else {}),
             }
         )
         if lines:
@@ -305,8 +314,15 @@ def _list(request: Request, actions: LocalConsumerActions) -> int:
                     config_value_text(value.value, item.default, _empty_means(item)) or "(empty)"
                 )
             lines.append(f"  {value.input} = {shown}")
-            if value.placeholder or value.value is None:
+            if not inputs.unfiled and (value.placeholder or value.value is None):
                 lines.append(f"    set it: {_command('set', key, f'{value.input}=VALUE')}")
+        if reinstall:
+            lines.append(
+                "  Values cannot be set in place (no configuration file): run "
+                + " && ".join(reinstall)
+            )
+            if inputs.credentials:
+                lines.append(f"    {_CREDENTIALS_GO}")
         for view in inputs.credentials:
             lines.append(
                 f"  {view.input}: {credential_state(view)}"
@@ -387,6 +403,29 @@ def _executed(actions: LocalConsumerActions, action: ConsumerActionKind, digest:
     return update
 
 
+_CREDENTIALS_GO = (
+    "uninstalling deletes this installation's stored credentials; the install asks for them again"
+)
+
+
+def _without_file(inputs: InstallationInputs, input_id: str) -> _Refusal:
+    """Why a declared input cannot be set here, and the commands that make it settable (B-298)."""
+
+    explanation = (
+        "uninstall it, then install it again with these two commands (an update or an install "
+        "over it leaves a server that does not start), then set the value"
+    )
+    if inputs.credentials:
+        explanation += f"; {_CREDENTIALS_GO}"
+    return _Refusal(
+        f"{describe_installation(inputs.key)} was installed without a configuration file "
+        "(by aart-cli 0.34 or older, with every value left empty), "
+        f"so `{input_id}` cannot be set in place",
+        explanation,
+        *reinstall_commands(inputs.key),
+    )
+
+
 def _set(request: Request, actions: LocalConsumerActions, inputs: InstallationInputs) -> int:
     key = inputs.key
     input_id, separator, value = (request.inputs_argument or "").partition("=")
@@ -409,6 +448,8 @@ def _set(request: Request, actions: LocalConsumerActions, inputs: InstallationIn
     )
     if declared is not None and value != "":
         value = normalize_config_value(declared.rule, value)
+    if declared is not None and inputs.unfiled:
+        raise _without_file(inputs, input_id)
     files = actions.source().screens.configurations_for(key)
     # Any declared input can be set, whether or not the file holds it yet (D-550).
     if not held and (declared is None or not files):
