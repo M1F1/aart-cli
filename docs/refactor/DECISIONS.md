@@ -13926,3 +13926,33 @@ forwards no arguments (§219; m365-mcp does, having an `account`); D-553 heals t
 - **Evidence.** `tests/config_values_test.py` (`NoConfigurationFileTest`,
   `RegistrationArgumentsHealTest`), `tests/reconciliation_test.py`,
   `tests/installation_verification_test.py`, `tests/harness_registration_roundtrip_test.py`.
+
+## D-554 — What a person types or ticks is their answer
+
+§172.4, §220 (amends D-546 and D-547; D-545 and D-548 stand). Reported on 0.35.0 with m365-mcp.
+
+**CHANGELOG:** fix(inputs): a value typed or ticked at install reaches the configuration file
+without Enter on its field, Continue names the field it is waiting for, Esc asks before dropping
+changes, and Ready lists the values that are not the default.
+
+- **Defect.** A changed field counted only after Enter on it, for a choice on one of its option
+  rows. Continue said "Accept every configuration value first", named nothing and did nothing. Esc
+  then dropped every edit without a word, and Confirm installed the defaults.
+- **Answering (amends D-546).** A field answers when it has no problem. This includes a value kept
+  from the installation that is not the default, which D-546 held for Enter: Continue could only
+  have refused it with no problem to name. `InstallationConfigField.touched` is gone with the rule
+  that read it. `answers` is still only what was accepted, and `submit` accepts at Continue.
+- **Continue.** `InstallationConfigDraft.blocker` is the first field in drawn order that cannot be
+  taken. The row names it and its problem, and Continue puts the cursor on it. The same on 22c,
+  which uses the same draft class.
+- **Esc (amends D-547).** Asked only when a row's value differs from the plan's, so a toggle put
+  back is no change. Keep is Continue, because Ready can only install values its plan was prepared
+  with: the plan is prepared again and the person arrives where Continue would take them, 07b or
+  Ready, or 16's review.
+- **22a's edit.** 22b/22c hold their own draft and have no reviewed plan for Esc to compare with,
+  so Esc there does not ask (B-301).
+- **Ready.** `InstallationConfigDraft.non_default` over the plan's values. A `Set later`
+  `AART_NOT_SET` is not the default, so it is listed too.
+- **Evidence.** `tests/config_form_answers_test.py`, which drives the reported keys through the
+  real adapter to the installed configuration file. Older tests that held "Enter is required" and
+  "Esc leaves at once after an edit" were rewritten to these rules.

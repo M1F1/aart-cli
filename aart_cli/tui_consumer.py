@@ -606,8 +606,16 @@ def render_configuration_value_form(
         lines.append(f"    {problem}")
     elif any(item.id == input_id and item.accepted for item in draft.fields):
         lines.append("    accepted")
-    lines.append(f"{'>' if current_row == CONFIG_CONTINUE_ROW else ' '} Continue")
+    mark = ">" if current_row == CONFIG_CONTINUE_ROW else " "
+    lines.append(f"{mark} {_continue_label(draft)}")
     return tuple(lines)
+
+
+def _continue_label(draft: InstallationConfigDraft) -> str:
+    """Continue, or which field it is waiting for and why (§172.4)."""
+
+    field = draft.blocker
+    return "Continue" if field is None else f"Continue: {field.id}: {field.problem}"
 
 
 def configuration_value_status(
@@ -935,7 +943,11 @@ _MATERIAL_RISKS: tuple[tuple[str, str], ...] = (
 
 
 def render_ready(
-    view: ConsumerPlanView, profile: PresentationProfile, *, asked: tuple[str, ...] = ()
+    view: ConsumerPlanView,
+    profile: PresentationProfile,
+    *,
+    asked: tuple[str, ...] = (),
+    values: InstallationConfigDraft | None = None,
 ) -> tuple[str, ...]:
     """Screen 09. Outcomes in Less info; the changes, the placeholders and the plan in More info.
 
@@ -949,6 +961,7 @@ def render_ready(
     if profile is PresentationProfile.MORE_INFO:
         return (
             *_changes_block(view),
+            *_values_block(values),
             *_asked_block(view, asked),
             *_placeholders_block(view, asked),
             *_verbose_plan(view),
@@ -974,6 +987,7 @@ def render_ready(
     )
     if attention:
         lines.append("This install " + ", ".join(attention) + ".")
+    lines.extend(_values_block(values))
     lines.extend(
         ("", "Press [v] for more info: the changes it makes, what is set later, the plan.")
     )
@@ -1006,6 +1020,21 @@ def _changes_block(view: ConsumerPlanView) -> tuple[str, ...]:
         lines.extend(("", list_item(f"{change} (×{count})" if count > 1 else change)))
     lines.append("")
     return tuple(lines)
+
+
+def _values_block(values: InstallationConfigDraft | None) -> tuple[str, ...]:
+    """The configuration values that are not the default, said before they are written."""
+
+    said = () if values is None else values.non_default
+    if not said:
+        return ()
+    return (
+        "",
+        "Configuration values that are not the default:",
+        "",
+        *listed(f"{name} = {value}" for name, value in said),
+        "",
+    )
 
 
 def _asked_block(view: ConsumerPlanView, asked: tuple[str, ...]) -> tuple[str, ...]:
@@ -2160,8 +2189,7 @@ def render_installation_config_form(
             documented.add(field.owner)
             lines.append(f"    Documentation: {view.documentation}")
     mark = ">" if current_row == CONFIG_CONTINUE_ROW else " "
-    readiness = "Continue" if draft.ready else "Continue: Accept every configuration value first"
-    lines.extend(("", f"{mark} {readiness}"))
+    lines.extend(("", f"{mark} {_continue_label(draft)}"))
     return tuple(lines)
 
 
@@ -2903,7 +2931,7 @@ def _key_legend(source: ConsumerScreenSource, state: ConsumerUiState) -> tuple[s
     """
 
     bindings = key_bindings(state, detail=source.detail(state))
-    if state.searching or state.quit_pending:
+    if state.searching or state.quit_pending or state.leave_pending:
         return _binding_lines(bindings)
     # A text field gives up `?` and `q` to the text (D-269), so the ways out are counted rather
     # than assumed to be four.
@@ -2992,6 +3020,8 @@ def compose_frame(source: ConsumerScreenSource, state: ConsumerUiState) -> Frame
         session.append((f"{len(state.selection)} selected",))
     if state.quit_pending:
         session.append((f"Discard {len(state.selection)} selected item(s) and quit? y/n",))
+    if state.leave_pending:
+        session.append(("You changed values: Keep the changes / Discard them / Stay",))
     status = bulleted(stated(separate(spoken, *session)))
     # `QA-086`: the launch directory is the footer's caption -- the last line before the keys'
     # rule and flush on it, with the terminal's padding above it rather than under it (revising
@@ -3241,6 +3271,7 @@ def run_consumer_shell(
             # LOAD_SCREEN, so the shell is what gives the form its rows again.
             ConsumerUiEventKind.EDIT_VALUES,
             ConsumerUiEventKind.BACK,
+            ConsumerUiEventKind.LEAVE_EDITS,
         }
     )
     current = _reload(active_source, current, entering=True)
@@ -3378,7 +3409,7 @@ def _preparing_frame(
         before.session.screen is ConsumerScreen.REQUIRED_INPUTS
         and current.session.screen is not ConsumerScreen.REQUIRED_INPUTS
     ):
-        return frame(source, before)
+        return frame(source, replace(before, leave_pending=False))
     return frame(source, current)
 
 
@@ -6098,7 +6129,7 @@ class CanonicalScreenSource:
             return render_inspection(plan, profile)
         if screen in (ConsumerScreen.REQUIRED_INPUTS, ConsumerScreen.UPDATE_INPUTS):
             return render_required_inputs(plan.inputs, profile)
-        return render_ready(plan, profile, asked=state.asked_secrets)
+        return render_ready(plan, profile, asked=state.asked_secrets, values=state.edit_draft)
 
     def _list(self, state: ConsumerUiState, entries: tuple[str, ...]) -> tuple[str, ...]:
         """Each entry after its cursor and tick, which take :data:`_ROW_PREFIX` columns."""

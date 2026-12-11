@@ -92,8 +92,11 @@ class TheFormOpensOnSixteenTest(unittest.TestCase):
         self.assertFalse(submitted.config_form_active)
         self.assertIs(submitted.session.screen, ConsumerScreen.UPDATE_INPUTS)
 
-    def test_continue_does_nothing_until_every_required_value_is_given(self) -> None:
-        self.assertIsNone(key_event("enter", replace(_asked(), cursor=2)))
+    def test_continue_prepares_nothing_until_every_required_value_is_given(self) -> None:
+        refused, commands = _press(replace(_asked(), cursor=2), "enter")
+
+        self.assertEqual(commands, ())
+        self.assertEqual(refused.current_row, ROW)
 
     def test_set_later_answers_the_rest_with_the_placeholder(self) -> None:
         _, commands = _press(replace(_asked(), cursor=0), "enter")

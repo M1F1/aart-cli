@@ -4,6 +4,11 @@ This file is a chronological evidence log, newest first. Earlier VERIFIED states
 contract tested then. Current obligations are in `NEXT.md`, `plan.json` and
 `INVARIANT_TRACEABILITY.md`; earlier sharing/path allowances are superseded by §169/D-332–D-335.
 
+**2026-12-11, D-554: what a person types or ticks at install is their answer.**
+Continue takes every value without a problem and names the one it cannot take; Esc on the `[e]` form
+asks keep, discard or stay; Ready lists values that are not the default. Evidence:
+`tests/config_form_answers_test.py`.
+
 **2026-12-11, B-299 (D-553, D-552 amended): an install over a 0.34 installation is enough.**
 Registration arguments are observed and compared, so a stale harness entry is rewritten;
 `consume inputs set` and `list` name `consume install` over the installation instead of uninstall

@@ -111,10 +111,10 @@ def _state(draft: InstallationConfigDraft | None = None) -> ConsumerUiState:
 
 
 class InstallTimeConfigFormInteractionTest(unittest.TestCase):
-    def test_default_is_prefilled_but_continue_submits_nothing_until_enter_accepts_it(self) -> None:
+    def test_default_is_prefilled_but_nothing_is_answered_before_continue(self) -> None:
         state = _state()
-        self.assertFalse(state.config_draft.ready)
-        self.assertIsNone(key_event("enter", replace(state, cursor=1)))
+        self.assertTrue(state.config_draft.ready)
+        self.assertEqual(state.config_draft.answers, ())
 
         state, commands = reduce_consumer_ui(
             state,
@@ -177,7 +177,7 @@ class InstallTimeConfigFormInteractionTest(unittest.TestCase):
         )
         self.assertIs(commands[0].action, ConsumerActionKind.INSTALL)
 
-    def test_editing_an_accepted_field_requires_enter_again(self) -> None:
+    def test_editing_an_accepted_field_drops_the_mark_and_stays_an_answer(self) -> None:
         accepted = _draft().accept("organization")
         state = _state(accepted)
 
@@ -186,7 +186,8 @@ class InstallTimeConfigFormInteractionTest(unittest.TestCase):
         edited, _ = reduce_consumer_ui(state, event)  # type: ignore[arg-type]
 
         self.assertEqual(edited.config_draft.value("organization"), "acm")
-        self.assertFalse(edited.config_draft.ready)
+        self.assertEqual(edited.config_draft.answers, ())
+        self.assertTrue(edited.config_draft.ready)
 
     def test_invalid_and_credential_shaped_values_stay_on_the_field(self) -> None:
         for value, expected in (

@@ -11124,6 +11124,23 @@ a value; it is not read-only after the review.
 - **Esc** leaves the form without Continue. Nothing changes: the person is back where `[e]` was
   pressed, with the plan and its review digest still valid.
 
+**Amended 2026-12-11 by D-554.** Where this disagrees with the D-546 and D-547 bullets above, this
+holds.
+
+- **What a person types or ticks is their answer.** Enter on the field is not needed. Continue takes
+  every value that has no problem: typed, ticked, kept from the installation, or an untouched
+  default. Enter still accepts a field and moves past it, and an accepted field is marked
+  `accepted`. A value is still not sent as an answer before Continue.
+- **Continue says what is missing.** While a value has a problem, or a single choice has nothing
+  chosen, the row reads `Continue: <input>: <problem>`, and Continue moves the cursor to the first
+  such field and prepares nothing. 22c follows the same two rules.
+- **Esc does not drop changes silently.** On the form `[e]` opened, when a value differs from the
+  plan's, Esc asks `Keep the changes / Discard them / Stay`. `[k]` does what Continue does, and
+  stays on the form where Continue would. `[d]` discards: back where `[e]` was pressed, with the
+  plan still valid. Esc stays. With nothing changed, Esc leaves at once. This covers 16.
+- **Ready says the values.** Every non-empty value that is not the declared default is listed as
+  `<input> = <value>` (with the artifact too where several are asked about), in both detail levels.
+
 ## 172.5 07a Scope
 
 There is one row for each artifact and harness pair. The scopes offered for a pair are the ones

@@ -5671,3 +5671,23 @@ Status: **open**, noncritical (found 2026-12-11). The named `consume install …
 an installation with no credential. For one that has credentials, whether the install over it keeps
 them without asking again (and so runs as given) has no test. Promotion: a report that the command
 refuses or asks for a secret.
+
+## B-301 — Esc on 22c drops a typed value without asking
+
+Status: **open**, noncritical (found 2026-12-11, D-554). 22c holds its own one-value draft, and
+leaving it forgets what was typed. D-554's question belongs to the `[e]` form, which has a reviewed
+plan to compare with. Promotion: a report of a value lost there.
+
+## B-302 — A new preparation from 05 can replace what was typed on 07
+
+Status: **open**, noncritical (found 2026-12-11 by reading the code, not reproduced). Before a plan
+exists, Esc from 07 returns to 05. If 05 then prepares again, `_action_prepared` takes the
+adapter's `config_draft` whole, without the merge by row that 07a and 16 do, so typed values would
+be gone when the form opens again. Promotion: a reproduction, or any change to that branch.
+
+## B-303 — Emptying an optional value when installing over may keep the old one
+
+Status: **open**, noncritical (found 2026-12-11 by reading the code, not reproduced). An emptied
+optional field sends no answer, and an install over an installation takes unanswered values from
+what that installation holds. Ready lists the values of the prepared plan, so a returned value
+would show there. Promotion: a reproduction.

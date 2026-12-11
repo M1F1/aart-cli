@@ -282,7 +282,7 @@ class ConfigurationValueOpensOnWhatIsHeldTest(unittest.TestCase):
         state = _editing(source, state)
 
         self.assertEqual(state.configuration_draft.value(INPUT.value), "old-team")
-        self.assertFalse(state.configuration_draft.ready)
+        self.assertEqual(state.configuration_draft.answers, ())
         self.assertIn(f"> {INPUT.value} [old-team]", source.actions(state))
 
     def test_harnesses_holding_different_values_open_an_empty_field_and_say_so(self) -> None:

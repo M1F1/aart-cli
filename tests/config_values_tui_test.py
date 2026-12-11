@@ -342,7 +342,7 @@ class ChoiceRowsTest(unittest.TestCase):
         state = _press(state, " ")
 
         self.assertEqual(state.config_draft.value("tools"), "teams-read,teams-send")
-        self.assertFalse(state.config_draft.ready)
+        self.assertTrue(state.config_draft.ready)
         state = _press(state, " ")
         self.assertEqual(state.config_draft.value("tools"), "teams-send")
         state = _press(_at(state, config_option_row("tools", "teams-send")), " ")
@@ -423,7 +423,7 @@ class ResetTest(unittest.TestCase):
         self.assertEqual(state.config_draft.value("tenant"), "organizations")
 
     def test_d_resets_a_choice(self) -> None:
-        state = _form(_draft(_tools("teams-send", touched=True)), _source(TOOLS_VIEW))
+        state = _form(_draft(_tools("teams-send")), _source(TOOLS_VIEW))
         self.assertIn("[d] Reset to default", _legend(state))
 
         state = _press(state, "d")
@@ -476,14 +476,16 @@ class ContinueTest(unittest.TestCase):
             commands[0].config_answers, (("tenant", "organizations"), ("tools", "teams-read"))
         )
 
-    def test_a_touched_or_non_default_value_still_needs_enter(self) -> None:
+    def test_an_edited_or_kept_value_needs_no_enter(self) -> None:
         edited = _draft(_field("tenant", "organizations", default="organizations")).edit(
-            "tenant", "organizations"
+            "tenant", "fabrikam.com"
         )
         held = _draft(_field("tenant", "contoso.com", default="organizations"))
 
-        self.assertFalse(edited.ready)
-        self.assertFalse(held.ready)
+        for draft, value in ((edited, "fabrikam.com"), (held, "contoso.com")):
+            with self.subTest(value=value):
+                self.assertTrue(draft.ready)
+                self.assertEqual(draft.submit().answers, (("tenant", value),))
 
     def test_a_required_field_without_value_or_default_blocks(self) -> None:
         draft = _draft(_field("tenant", "organizations", default="organizations"), _field("team"))
@@ -602,7 +604,7 @@ class EditValuesTest(unittest.TestCase):
         before = _reviewed(ConsumerScreen.REQUIRED_INPUTS, (ConsumerScreen.INSTALL_PATH,))
         state = _retype_team(_edit(before))
 
-        state = _press(state, "escape")
+        state = _press(_press(state, "escape"), "d")
 
         self.assertFalse(state.config_form_active)
         self.assertIs(state.session.screen, ConsumerScreen.REQUIRED_INPUTS)
@@ -628,7 +630,7 @@ class EditValuesTest(unittest.TestCase):
         self.assertIsNone(state.session.review_digest)
         self.assertIs(state.session.screen, ConsumerScreen.INSTALL_PATH)
 
-        left = _press(opened, "escape")
+        left = _press(_press(opened, "escape"), "d")
         self.assertIs(left.session.screen, ConsumerScreen.REQUIRED_INPUTS)
         self.assertEqual(left.session.review_digest, "digest-1")
 
@@ -646,7 +648,7 @@ class EditValuesTest(unittest.TestCase):
         self.assertIs(opened.session.screen, ConsumerScreen.REQUIRED_INPUTS)
         self.assertTrue(opened.config_form_active)
         self.assertEqual(opened.config_draft, PLAN_DRAFT)
-        left = _press(_retype_team(opened), "escape")
+        left = _press(_press(_retype_team(opened), "escape"), "d")
         self.assertIs(left.session.screen, ConsumerScreen.READY)
         self.assertEqual(left.session, ready.session)
         self.assertFalse(left.config_form_active)
@@ -669,7 +671,7 @@ class EditValuesTest(unittest.TestCase):
         opened = _retype_team(_edit(state))
         self.assertIs(opened.session.screen, ConsumerScreen.UPDATE_INPUTS)
 
-        left = _press(opened, "escape")
+        left = _press(_press(opened, "escape"), "d")
         self.assertIs(left.session.screen, ConsumerScreen.UPDATE_INPUTS)
         self.assertEqual(left.session, state.session)
 
@@ -852,8 +854,8 @@ class EditValuesInTheTerminalTest(unittest.TestCase):
         for screen, history, action in ORIGINS:
             with self.subTest(screen=screen):
                 state = _reviewed(screen, history, action=action, draft=SHELL_DRAFT)
-                terminal, _ = _run(state, ord("e"), DOWN, SPACE, ESCAPE)
-                [_, opened, moved, toggled, closed, *_] = terminal.frames
+                terminal, _ = _run(state, ord("e"), DOWN, SPACE, ESCAPE, ord("d"))
+                [_, opened, moved, toggled, _, closed, *_] = terminal.frames
                 self.assertIn("[e] Edit values", "\n".join(terminal.frames[0]))
                 self.assertTrue(_marked(opened), opened)
                 self.assertIn("Tenant", _marked(opened)[0])
@@ -889,10 +891,10 @@ class EditValuesInTheTerminalTest(unittest.TestCase):
         for screen, history, action in ORIGINS:
             with self.subTest(screen=screen):
                 state = _reviewed(screen, history, action=action, draft=SHELL_DRAFT)
-                terminal, handler = _run(state, ord("e"), DOWN, DOWN, SPACE, ESCAPE)
+                terminal, handler = _run(state, ord("e"), DOWN, DOWN, SPACE, ESCAPE, ord("d"))
                 self.assertEqual(handler.commands, [])
-                self.assertIn("[e] Edit values", "\n".join(terminal.frames[5]))
-                self.assertNotIn("Send", "\n".join(terminal.frames[5]))
+                self.assertIn("[e] Edit values", "\n".join(terminal.frames[6]))
+                self.assertNotIn("Send", "\n".join(terminal.frames[6]))
 
 
 def _drawn_for(
