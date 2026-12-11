@@ -68,15 +68,36 @@ def in_roots(
     )
 
 
-def in_this_environment(key: str, project_root: str) -> bool:
+def in_this_environment(
+    key: str, project_root: str, canonical: Callable[[str], str] = _identity
+) -> bool:
     """Whether an installation is this project's or a user-scope one (D-551).
 
     For a view that does not know the home: every user-scope installation is the home's. An empty
     `project_root` is a session that knows no project, and leaves nothing out (`reached_from`).
+    `canonical` is how the edge says two spellings of a directory are one (D-544).
     """
 
     _, _, scope, root = installation_parts(key)
-    return not project_root or scope == "user" or (scope == "project" and root == project_root)
+    return (
+        not project_root
+        or scope == "user"
+        or (scope == "project" and canonical(root) == canonical(project_root))
+    )
+
+
+def listed_in_environment(
+    key: str, project_root: str, canonical: Callable[[str], str] = _identity
+) -> bool:
+    """Whether 22/22a list an installation: one in this environment, or one that names no owner.
+
+    A record with no owner cannot be placed elsewhere, so hiding it would hide it from every
+    project (`reached_from`, §210). A command that changes an installation still never names it
+    (`in_roots`).
+    """
+
+    _, _, scope, _ = installation_parts(key)
+    return not scope or in_this_environment(key, project_root, canonical)
 
 
 def select_installations(

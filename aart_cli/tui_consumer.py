@@ -8,6 +8,7 @@ and the curses adapter stays as thin as a `getch`.
 
 from __future__ import annotations
 
+import os
 import threading
 import time
 from collections import Counter
@@ -128,8 +129,8 @@ from aart_cli.application.credentials_and_variables import (
     InstallationInputs,
     configuration_identifiers,
     credential_state,
-    in_this_environment,
     installation_inputs,
+    listed_in_environment,
 )
 from aart_cli.application.installed_setup import DeclaredArtifactSetup
 from aart_cli.application.maintainer_views import (
@@ -3564,7 +3565,7 @@ class ConsumerScreens:
         return tuple(
             key
             for key in sorted(configured | dependants)
-            if in_this_environment(key, self.project_root)
+            if listed_in_environment(key, self.project_root, os.path.realpath)
         )
 
     def documentation_for(self, installation: str) -> str:

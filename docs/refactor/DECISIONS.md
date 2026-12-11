@@ -13863,3 +13863,13 @@ they said `set` and the TUI edit only a stored value.
   configuration). It now keeps this project's and the user's (`in_this_environment`), as Installed
   does by default (§210); an empty project root leaves nothing out.
 - **Evidence.** `tests/config_values_test.py` (`ProjectSelectionTest`, `RootRuleTest`).
+- **Amendment (22/22a filter).** Four `CredentialActionShellE2ETest` tests failed because their
+  receipt (`consumer_session_test.receipt()`) records no owner, so its key is a bare coordinate
+  with no scope, and `in_this_environment` kept only user and project keys: 22/22a listed nothing.
+  The fixture is right (a record that names no owner cannot be placed, and `reached_from`, §210,
+  never hides it), so the filter changed and the tests did not. 22/22a now use the pure
+  `listed_in_environment`: what `in_this_environment` keeps, plus a key with no owner.
+  `in_this_environment` and `in_roots` still leave such a key out. `in_this_environment` also takes
+  `canonical`, passed from the TUI edge as `os.path.realpath` (D-544), so `/var/...` and
+  `/private/var/...` are one project. Evidence:
+  `RootRuleTest.test_this_environment_keeps_what_names_no_owner_and_follows_the_edge_spelling`.

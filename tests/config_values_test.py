@@ -649,6 +649,25 @@ class RootRuleTest(unittest.TestCase):
         same = select_installations((self.A,), selector, lambda r: r.replace("/link", "/p"))
         self.assertEqual(same, (self.A,))
 
+    def test_this_environment_keeps_what_names_no_owner_and_follows_the_edge_spelling(self) -> None:
+        from aart_cli.application.credentials_and_variables import (
+            in_this_environment,
+            listed_in_environment,
+        )
+
+        # An ownerless record cannot be placed elsewhere, so the view lists it (§210).
+        self.assertTrue(listed_in_environment("c/mcp/m@1", "/p/a"))
+        self.assertFalse(listed_in_environment("c/mcp/m@1#opencode#project#/p/b", "/p/a"))
+        # 22/22a: a symlinked spelling of the project root is the same project (D-544).
+        key = "c/mcp/m@1#opencode#project#/var/p/a"
+
+        def resolve(root: str) -> str:
+            return root.removeprefix("/private")
+
+        self.assertFalse(in_this_environment(key, "/private/var/p/a"))
+        self.assertTrue(in_this_environment(key, "/private/var/p/a", resolve))
+        self.assertFalse(in_this_environment(key, "/private/var/p/b", resolve))
+
 
 def _cli(env, cwd, *argv: str, project: bool = False) -> tuple[int, str]:
     """Run the command as typed from `cwd`, with `--project` only where the test says so."""
