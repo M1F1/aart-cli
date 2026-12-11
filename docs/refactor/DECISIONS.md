@@ -13839,6 +13839,7 @@ they said `set` and the TUI edit only a stored value.
   with `inputs list`'s marks. `unstored_inputs` is gone: every declared input is listed alike.
 - **Evidence.** `tests/config_values_test.py` (`SetLaterTest`, `EditPlanTest`),
   `tests/config_values_tui_test.py` (`SetLaterInTheTuiTest`).
+- **Amended by D-557** in what a review says: a default is no longer `(empty)`.
 
 ## D-551 — `consume inputs` names an installation by its root too
 
@@ -13926,3 +13927,176 @@ forwards no arguments (§219; m365-mcp does, having an `account`); D-553 heals t
 - **Evidence.** `tests/config_values_test.py` (`NoConfigurationFileTest`,
   `RegistrationArgumentsHealTest`), `tests/reconciliation_test.py`,
   `tests/installation_verification_test.py`, `tests/harness_registration_roundtrip_test.py`.
+
+## D-554 — What a person types or ticks is their answer
+
+§172.4, §220 (amends D-546 and D-547; D-545 and D-548 stand). Reported on 0.35.0 with m365-mcp.
+
+**CHANGELOG:** fix(inputs): a value typed or ticked at install reaches the configuration file
+without Enter on its field, Continue names the field it is waiting for, Esc asks before dropping
+changes, and Ready lists the values that are not the default.
+
+- **Defect.** A changed field counted only after Enter on it, for a choice on one of its option
+  rows. Continue said "Accept every configuration value first", named nothing and did nothing. Esc
+  then dropped every edit without a word, and Confirm installed the defaults.
+- **Answering (amends D-546).** A field answers when it has no problem. This includes a value kept
+  from the installation that is not the default, which D-546 held for Enter: Continue could only
+  have refused it with no problem to name. `InstallationConfigField.touched` is gone with the rule
+  that read it. `answers` is still only what was accepted, and `submit` accepts at Continue.
+- **Continue.** `InstallationConfigDraft.blocker` is the first field in drawn order that cannot be
+  taken. The row names it and its problem, and Continue puts the cursor on it. The same on 22c,
+  which uses the same draft class.
+- **Esc (amends D-547).** Asked only when a row's value differs from the plan's, so a toggle put
+  back is no change. Keep is Continue, because Ready can only install values its plan was prepared
+  with: the plan is prepared again and the person arrives where Continue would take them, 07b or
+  Ready, or 16's review.
+- **22a's edit.** 22b/22c hold their own draft and have no reviewed plan for Esc to compare with,
+  so Esc there does not ask (B-301).
+- **Ready.** `InstallationConfigDraft.non_default` over the plan's values. A `Set later`
+  `AART_NOT_SET` is not the default, so it is listed too.
+- **Evidence.** `tests/config_form_answers_test.py`, which drives the reported keys through the
+  real adapter to the installed configuration file. Older tests that held "Enter is required" and
+  "Esc leaves at once after an edit" were rewritten to these rules.
+
+## D-555 — Ready's list of non-default values leaves out the ones set later
+
+§172.3, §172.4 (amends D-554's Ready rule).
+
+**CHANGELOG:** none of its own; it corrects D-554 before it is released.
+
+- **Defect.** Ready listed `github-org = AART_NOT_SET` among the values that are not the default,
+  showing the internal placeholder as if it were a value.
+- **Rule.** `InstallationConfigDraft.non_default` skips a value `is_skipped_value` recognises. The
+  "set later" warning already lists the input. D-554's "so it is listed too" no longer holds.
+- **Layout.** The heading is a bullet with the values indented under it.
+- **Evidence.** `tests/ready_values_test.py`.
+
+## D-556 — A usage hook belongs to the installation whose data root it names
+
+§212, INV-319 (amends D-500, D-516).
+
+**CHANGELOG:** fix(usage): another aart-cli installation no longer overwrites or removes a usage
+hook; it says the hook is left, and takes over or removes only one whose installation is gone.
+
+- **Defect.** The hook is in the person's harness configuration, found from `~`, while an
+  installation is its data root (`AART_CLI_HOME`). A second installation with recording on rewrote
+  the hook to its own Python and data root; one with recording off removed it. Neither said so.
+- **Rule.** The data root in the hook's command is its owner, compared after resolving links. Own:
+  written, refreshed and removed as before. Another's with data root and interpreter present: left,
+  and reported. Another's missing either: stale; enabling takes it over, disabling removes it, both
+  said. Unreadable: another's, alive. Only a path that is certainly absent counts as gone; one that
+  cannot be looked at does not.
+- **The script is not part of liveness.** The owner's rule names the data root and the interpreter
+  (B-304).
+- **Consent.** `usage enable`/`disable` and the Settings row keep this installation's choice even
+  when the hook is left, and exit 0: nothing failed. Once the other is gone, the next run acts on it.
+- **Data root.** Turning a hook on creates the data root (0700) if it is not there yet, so a new
+  installation whose first command only hooked is not taken for a gone one.
+- **Claude.** Ownership is per entry: disabling removes own and stale entries and keeps another's.
+  Enabling beside a live one changes nothing, so one harness never records for two.
+- **Evidence.** `tests/usage_hooks_e2e_test.py`, `tests/cli_install_usage_hook_test.py`. Targeted
+  mutation: dropping the refusal to overwrite turned seven of these tests red.
+
+## D-557 — A change review says what a value is, clearing nothing is not an error, and choices are named
+
+§220 (amends D-550; found testing m365-mcp).
+
+**CHANGELOG:** fix(inputs): a change review shows the default instead of `(empty)`, clearing a value
+that is already empty changes nothing without an error, `inputs list` names the allowed choices, and
+`upstream adopt` points a local checkout to scan and promote.
+
+- **From.** `config_review_from`: the default marked `(default)`, stored or not; else the value; else
+  `(empty)`. `consume inputs set` and screen 22d say the same. JSON `from` stays the stored value.
+- **To.** `config_review_to`: for empty, `empty_means`, else the default, else `(empty)`. The
+  author's words come first because the launcher passes nothing for an absent value (B-307).
+- **Already empty.** An optional input no file holds, set to empty, is answered before anything is
+  prepared: exit 0, no write, no review digest, with or without `--yes`; JSON `changed: false`,
+  `finalized: false`, `message`. A file that is missing or unreadable is not taken to hold nothing.
+- **Choices.** The `INPUT=VALUE (…)` hint is a line under the command, so the command line stays one
+  that can be copied.
+- **Adopt.** A refused `--url` that is a `file:` URL or has no colon is taken for a local checkout
+  and gets one more remediation line (`is_local_location`). Adoption itself still takes only HTTPS
+  and SSH.
+- **Evidence.** `tests/config_values_fixes_test.py`. It stands in for `venv` and pip, so it also
+  runs where `ensurepip` fails (B-297).
+
+## D-558 — 22c edits a value with the install form's field
+
+§172.4, §220 (amends D-550 and D-554; closes B-295, B-301 and B-306).
+
+**CHANGELOG:** fix(inputs): editing a configuration value after install offers the same toggles,
+default and changed marks, empty meaning and reset to default as the install form, can clear an
+optional value, and asks before dropping a change.
+
+- **Defect.** 22c was a plain text field: `tools [teams-read,teams-send]`, with no options, marks,
+  `empty_means` or way back to the default. It required a value whatever the input declared, and Esc
+  dropped what was typed.
+- **One field.** 22c's draft holds one `InstallationConfigField`, made by `configuration_edit_field`
+  from the approved declaration and what the chosen harnesses hold. The keys, the reducer events and
+  the drawn lines are those of 07 and 16. The view carries the declarations
+  (`ConfigurationFileView.declared`); `marks` is derived from them.
+- **Nothing stored.** The field opens on the default, which is what the installation runs (D-546).
+  Continue then offers to store it; the review says `<default> (default) → <default> (default)`.
+- **Harnesses that disagree.** Nothing is chosen, and Continue is refused with `the chosen harnesses
+  hold different values` until the person types, ticks or resets. Without this an untouched optional
+  field, now allowed to be empty, would clear every harness on Continue.
+- **Answers.** The edit sends every accepted value, an empty one too (`accepted_values`); the
+  install forms still send no answer for an empty optional field (§187).
+- **Esc.** With a value other than the one the field opened with, 22c asks Keep / Discard / Stay.
+  Coming back from 22d keeps what was typed and ticked.
+- **No description.** Where the installation's declarations cannot be read, the field is a required
+  text value labelled by its id, as before.
+- **Evidence.** `tests/config_value_edit_tui_test.py`, which drives the real shell and adapter from
+  22 to the written configuration file. Targeted mutation: making the field always required turned
+  seven of its tests red.
+
+## D-559 — A config change of an installation with its own sign-in is reviewed and then checked
+
+Date: 2026-12-11. Amends §219 with INV-346.
+
+Changing `tools`, `tenant` or `client-id` of m365-mcp invalidates its sign-in, and nothing said so.
+aart-cli cannot know which inputs a sign-in depends on, so it neither guesses nor blocks:
+
+- **Review.** Every change to a config value of an installation whose artifact has an `account`
+  block says "<artifact> has its own sign-in; this change may need signing in again. aart-cli checks
+  after the change." (`change_review_line`). The CLI adds it to the `inputs set` review
+  (`sign_in_review` in `--json`); the TUI handler puts it in the review's notice (22d, update, install).
+- **After.** The installation's `status` is run through the code `doctor` and `setup` use
+  (`observe_sign_in`) and said by `change_check_lines`/`change_check_data` (`sign_in`, `checked`,
+  `command`). Not signed in gives the `consume setup ... --yes` command; a failed, timed-out or
+  unstartable `status` says "could not be checked", gives the same command and says the change is
+  done. The exit code and the change are unaffected.
+- **Install and update.** They are said and checked only when the command carries config answers
+  (`[e]`/the form): an update touches the installations it replaces, an install those of the same
+  artifact in its reviewed harnesses.
+- **Evidence.** `tests/config_change_sign_in_test.py` (a fake whose `status` depends on `tenant`).
+
+## D-560 — `consume usage enable` where another installation records says only that
+
+Date: 2026-12-11. Amends §212 (follow-up to D-556).
+
+When the hook is left to another live aart-cli, `enable` printed the stock disclosure ("Adds a
+hook to …", "Kept only on this machine …") and exited 0, though nothing was added.
+
+- **Said.** Only the "left as it is" line and `<harness>: turn it off in that aart-cli, or remove
+  its data folder, then enable again.` (`left_hook_advice`).
+- **Exit.** Plain output is a refusal: `error: ` before the "left" line, exit 1. `--json` stays
+  `ok: true`, exit 0, and reports `left: [<harness>]` with the same `said` lines.
+- **Settings.** Nothing is recorded as on for that harness, since nothing was enabled here.
+- **Unchanged.** `consume usage show`, `disable` and the implicit enabling on other commands.
+- **Evidence.** `EnablingWhereAnotherInstallationRecordsTest` in `tests/usage_hooks_e2e_test.py`.
+
+## D-561 — The local-checkout hint writes `candidate promote` as one full command
+
+Date: 2026-12-11. Follow-up to commit 4b91397 and B-308.
+
+`_LOCAL_CHECKOUT_WAY` named `aart-cli maintain candidate promote` without its required arguments, so
+`EveryVisibleCommandMentionTest` (every backticked command must parse) refused it.
+
+- **Said.** `aart-cli maintain candidate promote --source REGISTRY --checkout DIR --source-alias ALIAS
+  --source-url URL --target-registry ALIAS --candidate SHA256`: the scan step's placeholders plus
+  `--candidate SHA256`. The test is not relaxed.
+- **Guide.** `docs/authoring/authoring-an-artifact-v1.md` says promote takes the same flags and
+  `--candidate SHA256`.
+- **Specification.** No amendment; it names the commands, not their arguments.
+- **Evidence.** `EveryVisibleCommandMentionTest` in `tests/source_remediation_test.py`.

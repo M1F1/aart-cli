@@ -1,6 +1,26 @@
 # AART Refactor — Next Work
 
-## Where the work is (2026-12-11, B-299)
+## Where the work is (2026-12-11, D-558)
+
+**22c edits a value with the install form's field** (§172.4, §220, D-558): toggles, marks,
+`empty_means`, reset to default, an optional value can be cleared, and Esc asks before dropping a
+change. B-295, B-301 and B-306 done, B-308 open. Not pushed. Evidence:
+`tests/config_value_edit_tui_test.py`.
+
+## Where the work was (2026-12-11, D-556)
+
+**A usage hook belongs to one installation** (§212, D-556): another live aart-cli's hook is left and
+reported; a stale one is taken over or removed, and said. B-304 and B-305 open. Not pushed.
+Evidence: `tests/usage_hooks_e2e_test.py`, `tests/cli_install_usage_hook_test.py`.
+
+## Where the work was (2026-12-11, D-554, D-555)
+
+**Typed and ticked values reach the install** (§172.4, D-554): no Enter is needed on a field,
+Continue names the field it waits for, Esc on the `[e]` form asks before dropping changes, and
+Ready lists values that are not the default (not the ones set later, D-555). B-301 to B-303 open. Not pushed. Evidence:
+`tests/config_form_answers_test.py`.
+
+## Where the work was (2026-12-11, B-299)
 
 **B-299 done** (D-553): a harness entry's arguments are compared as well as its command, so install
 over and update rewrite a stale one. D-552 amended: `consume inputs set` and `list` name an install

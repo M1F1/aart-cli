@@ -6,15 +6,17 @@ configuration that hands each skill and MCP call to aart-cli. This module decide
 is and what the harness file looks like with and without it; `io.usage_hooks` reads and writes.
 
 A hook aart-cli wrote is recognised by the script it runs, so turning usage off removes exactly
-that and leaves every hook somebody else wrote where it was.
+that and leaves every hook somebody else wrote where it was. Which of several aart-cli
+installations a hook belongs to is the data root it names (D-556).
 """
 
 from __future__ import annotations
 
 import json
 import shlex
-from collections.abc import Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
+from enum import Enum
 
 from aart_cli.domain.artifact_usage import (
     HARNESS_VERSION_PATTERN,
@@ -28,13 +30,20 @@ __all__ = [
     "ArtifactUsageView",
     "CLAUDE_MATCHER",
     "HOOK_SCRIPT",
+    "HookOwner",
     "OPENCODE_PLUGIN_MARK",
     "RECORDER_ENVIRONMENT",
     "UsageHook",
     "claude_settings_with",
     "claude_settings_without",
     "claude_usage_hooked",
+    "claude_usage_hooks",
+    "gone_hook_removed_line",
+    "gone_hook_taken_line",
+    "hook_owner",
     "opencode_plugin",
+    "opencode_plugin_hook",
+    "other_hook_line",
     "usage_disclosure",
     "usage_ranking_lines",
 ]
@@ -76,16 +85,119 @@ class UsageHook:
         return shlex.join(self.arguments)
 
 
-def _ours(entry: object) -> bool:
+def _usage_hook(harness: str, arguments: object) -> UsageHook | None:
+    """The hook these arguments run, when they are exactly as `UsageHook.arguments` spells them."""
+
+    if not (
+        isinstance(arguments, list)
+        and len(arguments) == 5
+        and all(isinstance(item, str) for item in arguments)
+        and arguments[1] == "-I"
+        and arguments[3] == harness
+    ):
+        return None
+    try:
+        return UsageHook(harness, arguments[0], arguments[2], arguments[4])
+    except ValueError:
+        return None
+
+
+def _our_commands(entry: object) -> tuple[str, ...]:
     if not isinstance(entry, Mapping):
-        return False
+        return ()
     hooks = entry.get("hooks")
-    return isinstance(hooks, list) and any(
-        isinstance(hook, Mapping)
+    if not isinstance(hooks, list):
+        return ()
+    return tuple(
+        hook["command"]
+        for hook in hooks
+        if isinstance(hook, Mapping)
         and isinstance(hook.get("command"), str)
         and HOOK_SCRIPT in hook["command"]
-        for hook in hooks
     )
+
+
+def _ours(entry: object) -> bool:
+    return bool(_our_commands(entry))
+
+
+def _claude_hook(command: str) -> UsageHook | None:
+    try:
+        arguments = shlex.split(command)
+    except ValueError:
+        return None
+    return _usage_hook("claude", arguments)
+
+
+def claude_usage_hooks(document: Mapping[str, object]) -> tuple[UsageHook | None, ...]:
+    """Each usage hook Claude Code's user settings run; `None` for one whose owner is unreadable."""
+
+    try:
+        entries = _pre_tool_use(document)
+    except ValueError:
+        return ()
+    return tuple(_claude_hook(command) for entry in entries for command in _our_commands(entry))
+
+
+def opencode_plugin_hook(text: str) -> UsageHook | None:
+    """The hook aart-cli's opencode plugin runs, read from its `COMMAND`; `None` if unreadable."""
+
+    prefix = "const COMMAND = "
+    for line in text.splitlines():
+        if line.startswith(prefix):
+            try:
+                arguments = json.loads(line[len(prefix) :])
+            except json.JSONDecodeError:
+                return None
+            return _usage_hook("opencode", arguments)
+    return None
+
+
+class HookOwner(Enum):
+    """Whose a hook in place is, to the aart-cli reading it (D-556)."""
+
+    OWN = "own"
+    #: Another installation's that can still run, or one nobody can tell about.
+    OTHER = "other"
+    #: Another installation's whose data root or interpreter is not there any more.
+    GONE = "gone"
+
+
+def hook_owner(
+    hook: UsageHook | None,
+    *,
+    data_root: str,
+    gone: Callable[[str], bool],
+    canonical: Callable[[str], str] = str,
+) -> HookOwner:
+    """Whose a hook read in place is; the data root it names is what owns it."""
+
+    if hook is None:
+        return HookOwner.OTHER
+    if canonical(hook.home) == canonical(data_root):
+        return HookOwner.OWN
+    if gone(hook.home) or gone(hook.python):
+        return HookOwner.GONE
+    return HookOwner.OTHER
+
+
+def other_hook_line(harness: str, hook: UsageHook | None) -> str:
+    data = "unknown" if hook is None else hook.home
+    return f"{harness} already records usage for another aart-cli (data {data}); left as it is"
+
+
+def left_hook_advice(harness: str) -> str:
+    """How to change it when `enable` left the hook to another installation (D-560)."""
+
+    return f"{harness}: turn it off in that aart-cli, or remove its data folder, then enable again."
+
+
+def gone_hook_taken_line(harness: str, hook: UsageHook) -> str:
+    return f"{harness}: took over the usage hook of an aart-cli that is gone (data {hook.home})"
+
+
+def gone_hook_removed_line(harness: str, hook: UsageHook) -> str:
+    return f"{harness}: removed the usage hook of an aart-cli that is gone (data {hook.home})"
 
 
 def _pre_tool_use(document: Mapping[str, object]) -> list[object]:
@@ -140,11 +252,20 @@ def claude_settings_with(document: Mapping[str, object], hook: UsageHook) -> dic
     return _with_entries(document, entries)
 
 
-def claude_settings_without(document: Mapping[str, object]) -> dict[str, object]:
-    """The settings with aart-cli's usage hook removed and everything else as it was."""
+def claude_settings_without(
+    document: Mapping[str, object], *, keeping: Collection[UsageHook | None] = ()
+) -> dict[str, object]:
+    """The settings with aart-cli's usage hooks removed and everything else as it was.
+
+    An entry running a hook in `keeping`, another installation's, stays.
+    """
 
     entries = _pre_tool_use(document)
-    kept = [entry for entry in entries if not _ours(entry)]
+    kept = [
+        entry
+        for entry in entries
+        if not _ours(entry) or any(_claude_hook(item) in keeping for item in _our_commands(entry))
+    ]
     if len(kept) == len(entries):
         return dict(document)
     return _with_entries(document, kept)
@@ -349,11 +470,16 @@ class ArtifactUsageView:
     database: str
     #: The file turning usage on changes, per harness that can record it.
     files: tuple[tuple[str, str], ...] = ()
-    #: The harnesses whose hook is in place now.
+    #: The harnesses whose hook is in place now and is this installation's.
     hooked: tuple[str, ...] = ()
     ranking: tuple[UsageRank, ...] = ()
     #: Where telemetry sends uses, when it is on; empty when nothing is sent (B-259).
     telemetry_endpoint: str = ""
+    #: What to say of a harness whose hook is another installation's, per harness (D-556).
+    notices: tuple[tuple[str, str], ...] = ()
+
+    def notice(self, harness: str) -> str:
+        return dict(self.notices).get(harness, "")
 
     def file(self, harness: str) -> str:
         return dict(self.files).get(harness, "")

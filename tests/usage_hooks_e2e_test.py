@@ -7,9 +7,11 @@ package if the project were on the import path.
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import os
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -18,15 +20,22 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from aart_cli import cli
+from aart_cli.application.consumer_views import ConsumerSettings
 from aart_cli.application.usage_recording import (
     CLAUDE_MATCHER,
     HOOK_SCRIPT,
     OPENCODE_PLUGIN_MARK,
+    ArtifactUsageView,
+    HookOwner,
     UsageHook,
     claude_settings_with,
     claude_settings_without,
     claude_usage_hooked,
+    claude_usage_hooks,
+    hook_owner,
     opencode_plugin,
+    opencode_plugin_hook,
 )
 from aart_cli.domain.artifact_usage import ArtifactUse, UsageKind
 from aart_cli.domain.result import Err, Ok
@@ -40,6 +49,8 @@ from aart_cli.io.usage_hooks import (
     set_usage_hook,
     usage_hooked,
 )
+from aart_cli.tui_consumer import artifact_usage_status, most_used
+from tests.configured_install_command_e2e_test import _environment
 
 _SECRET = "hook-argument-never-kept"
 
@@ -356,6 +367,266 @@ class PuttingItInPlaceTest(unittest.TestCase):
         self.assertEqual(view.hooked, ())
 
 
+_OTHER = UsageHook("opencode", "/opt/python", f"/other/{HOOK_SCRIPT}", "/home/other/.aart-cli")
+
+
+class ReadingTheHookInPlaceTest(unittest.TestCase):
+    def test_the_opencode_plugin_says_its_interpreter_script_and_data_root(self) -> None:
+        hook = UsageHook("opencode", "/py thon", f"/si te/{HOOK_SCRIPT}", '/h/"quoted"')
+
+        self.assertEqual(opencode_plugin_hook(opencode_plugin(hook)), hook)
+
+    def test_a_plugin_whose_command_cannot_be_read_has_no_owner(self) -> None:
+        written = opencode_plugin(_OTHER)
+        line = next(item for item in written.splitlines() if item.startswith("const COMMAND"))
+        for replacement in (
+            "",
+            "const COMMAND = recorder()",
+            'const COMMAND = ["/usr/bin/python3"]',
+            "const COMMAND = [1, 2, 3, 4, 5]",
+            line.replace('"-I"', '"-E"'),
+            line.replace('"opencode"', '"claude"'),
+            line.replace('"/home/other/.aart-cli"', '"relative"'),
+        ):
+            with self.subTest(replacement=replacement):
+                self.assertIsNone(opencode_plugin_hook(written.replace(line, replacement)))
+
+    def test_claude_s_settings_say_every_usage_hook_and_nothing_else(self) -> None:
+        theirs = {"matcher": "Bash", "hooks": [{"type": "command", "command": "guard.sh"}]}
+        older = {"hooks": [{"type": "command", "command": f"env X=1 /s/{HOOK_SCRIPT}"}]}
+        broken = {"hooks": [{"type": "command", "command": f"'/s/{HOOK_SCRIPT}"}]}
+        document = claude_settings_with({"hooks": {"PreToolUse": [theirs]}}, _HOOK)
+        document["hooks"]["PreToolUse"] += [older, broken]  # type: ignore[index]
+
+        self.assertEqual(claude_usage_hooks(document), (_HOOK, None, None))
+        self.assertEqual(claude_usage_hooks({"hooks": []}), ())
+
+    def test_removing_keeps_the_entries_of_the_hooks_named(self) -> None:
+        theirs = claude_settings_with({}, _HOOK)
+
+        self.assertEqual(claude_settings_without(theirs, keeping=(_HOOK,)), theirs)
+
+
+class WhoseHookItIsTest(unittest.TestCase):
+    def _owner(self, hook: UsageHook | None, *missing: str) -> HookOwner:
+        return hook_owner(hook, data_root="/home/me/.aart-cli", gone=lambda path: path in missing)
+
+    def test_the_same_data_root_is_its_own_whatever_else_is_missing(self) -> None:
+        own = UsageHook("opencode", "/gone/python", f"/s/{HOOK_SCRIPT}", "/home/me/.aart-cli")
+
+        self.assertIs(self._owner(own, "/gone/python"), HookOwner.OWN)
+
+    def test_another_is_alive_while_its_data_root_and_interpreter_exist(self) -> None:
+        self.assertIs(self._owner(_OTHER), HookOwner.OTHER)
+        self.assertIs(self._owner(_OTHER, _OTHER.script), HookOwner.OTHER)
+        self.assertIs(self._owner(_OTHER, _OTHER.home), HookOwner.GONE)
+        self.assertIs(self._owner(_OTHER, _OTHER.python), HookOwner.GONE)
+
+    def test_one_that_cannot_be_read_is_another_s_and_alive(self) -> None:
+        self.assertIs(self._owner(None, "/home/me/.aart-cli"), HookOwner.OTHER)
+
+
+class TwoInstallationsOneHarnessHomeTest(unittest.TestCase):
+    """Two data roots, one person's harness configuration."""
+
+    def setUp(self) -> None:
+        self._temporary = tempfile.TemporaryDirectory()
+        root = Path(self._temporary.name).resolve()
+        self.user_home = str(root / "home")
+        self.first = str(root / "first")
+        self.second = str(root / "second")
+        (Path(self.user_home) / ".claude").mkdir(parents=True)
+        (Path(self.user_home) / ".config" / "opencode").mkdir(parents=True)
+
+    def tearDown(self) -> None:
+        self._temporary.cleanup()
+
+    def _set(self, harness: str, enabled: bool, data_root: str):
+        changed = set_usage_hook(harness, enabled, user_home=self.user_home, data_root=data_root)
+        assert isinstance(changed, Ok), changed
+        return changed.value
+
+    def _bytes(self, harness: str) -> bytes:
+        return Path(harness_file(harness, user_home=self.user_home)).read_bytes()
+
+    def _left(self, harness: str) -> str:
+        return (
+            f"{harness} already records usage for another aart-cli (data {self.first}); "
+            "left as it is"
+        )
+
+    def _reconcile(self, recorded: tuple[str, ...], data_root: str):
+        said: list[str] = []
+        added = reconcile_usage_hooks(
+            recorded, user_home=self.user_home, data_root=data_root, say=said.append
+        )
+        return added, said
+
+    def test_a_live_installation_s_hook_is_not_overwritten(self) -> None:
+        for harness in ("claude", "opencode"):
+            with self.subTest(harness=harness):
+                self._set(harness, True, self.first)
+                before = self._bytes(harness)
+
+                changed = self._set(harness, True, self.second)
+
+                self.assertEqual(self._bytes(harness), before)
+                self.assertEqual(changed.notices, (self._left(harness),))
+
+    def test_a_live_installation_s_hook_is_not_removed(self) -> None:
+        for harness in ("claude", "opencode"):
+            with self.subTest(harness=harness):
+                self._set(harness, True, self.first)
+                before = self._bytes(harness)
+
+                changed = self._set(harness, False, self.second)
+
+                self.assertEqual(self._bytes(harness), before)
+                self.assertEqual(changed.notices, (self._left(harness),))
+
+    def test_reconciling_leaves_it_and_says_so_with_recording_on_or_off(self) -> None:
+        self._reconcile(("claude", "opencode"), self.first)
+        before = self._bytes("claude"), self._bytes("opencode")
+
+        for recorded in (("claude", "opencode"), ()):
+            with self.subTest(recorded=recorded):
+                self.assertEqual(
+                    self._reconcile(recorded, self.second),
+                    ((), [self._left("claude"), self._left("opencode")]),
+                )
+                self.assertEqual((self._bytes("claude"), self._bytes("opencode")), before)
+
+    def test_the_view_does_not_count_it_as_this_installation_s(self) -> None:
+        self._set("opencode", True, self.first)
+
+        view = read_artifact_usage(data_root=self.second, user_home=self.user_home)
+
+        self.assertEqual(view.hooked, ())
+        self.assertEqual(view.notice("opencode"), self._left("opencode"))
+        own = read_artifact_usage(data_root=self.first, user_home=self.user_home)
+        self.assertEqual((own.hooked, own.notice("opencode")), (("opencode",), ""))
+
+    def test_enabling_takes_over_a_hook_whose_data_root_is_gone(self) -> None:
+        for harness in ("claude", "opencode"):
+            with self.subTest(harness=harness):
+                self._set(harness, True, self.first)
+                shutil.rmtree(self.first)
+
+                changed = self._set(harness, True, self.second)
+
+                self.assertIn(self.second.encode(), self._bytes(harness))
+                self.assertNotIn(self.first.encode(), self._bytes(harness))
+                self.assertEqual(
+                    changed.notices,
+                    (
+                        f"{harness}: took over the usage hook of an aart-cli that is gone "
+                        f"(data {self.first})",
+                    ),
+                )
+
+    def test_disabling_removes_a_hook_whose_interpreter_is_gone(self) -> None:
+        for harness in ("claude", "opencode"):
+            with self.subTest(harness=harness):
+                with mock.patch.object(sys, "executable", f"{self.first}/venv/python"):
+                    self._set(harness, True, self.first)
+
+                changed = self._set(harness, False, self.second)
+
+                self.assertFalse(usage_hooked(harness, user_home=self.user_home))
+                self.assertEqual(
+                    changed.notices,
+                    (
+                        f"{harness}: removed the usage hook of an aart-cli that is gone "
+                        f"(data {self.first})",
+                    ),
+                )
+
+    def test_reconciling_takes_a_stale_hook_over_as_newly_recording(self) -> None:
+        self._reconcile(("opencode",), self.first)
+        shutil.rmtree(self.first)
+
+        added, said = self._reconcile(("opencode",), self.second)
+
+        self.assertEqual(added, ("opencode",))
+        self.assertEqual(len(said), 1)
+        self.assertIn("took over", said[0])
+
+    def test_an_installation_refreshes_and_removes_its_own(self) -> None:
+        for harness in ("claude", "opencode"):
+            with self.subTest(harness=harness):
+                with mock.patch.object(sys, "executable", "/an/older/python"):
+                    self._set(harness, True, self.first)
+
+                refreshed = self._set(harness, True, self.first)
+                self.assertIn(sys.executable.encode(), self._bytes(harness))
+                removed = self._set(harness, False, self.first)
+
+                self.assertEqual((refreshed.notices, removed.notices), ((), ()))
+                self.assertFalse(usage_hooked(harness, user_home=self.user_home))
+
+    def test_the_same_data_root_through_a_link_is_its_own(self) -> None:
+        self._set("opencode", True, self.first)
+        link = f"{self.first}-link"
+        os.symlink(self.first, link)
+
+        self.assertEqual(self._set("opencode", False, link).notices, ())
+        self.assertFalse(usage_hooked("opencode", user_home=self.user_home))
+
+    def test_a_hook_whose_owner_cannot_be_read_is_left(self) -> None:
+        plugin = Path(harness_file("opencode", user_home=self.user_home))
+        plugin.parent.mkdir(parents=True)
+        plugin.write_text(f"{OPENCODE_PLUGIN_MARK}\n// an older shape\n")
+        before = plugin.read_bytes()
+
+        for enabled in (True, False):
+            changed = self._set("opencode", enabled, self.second)
+
+            self.assertEqual(plugin.read_bytes(), before)
+            self.assertEqual(
+                changed.notices,
+                (
+                    "opencode already records usage for another aart-cli (data unknown); "
+                    "left as it is",
+                ),
+            )
+
+    def test_claude_s_own_entry_goes_and_another_s_stays(self) -> None:
+        self._set("claude", True, self.first)
+        settings = Path(harness_file("claude", user_home=self.user_home))
+        document = json.loads(settings.read_text())
+        theirs = document["hooks"]["PreToolUse"][0]
+        own = running_usage_hook("claude", data_root=self.second)
+        document["hooks"]["PreToolUse"].append(
+            {"hooks": [{"type": "command", "command": own.command}]}
+        )
+        Path(self.second).mkdir()
+        settings.write_text(json.dumps(document))
+
+        self._set("claude", False, self.second)
+
+        self.assertEqual(json.loads(settings.read_text())["hooks"]["PreToolUse"], [theirs])
+
+
+class WhatTheTerminalSaysOfItTest(unittest.TestCase):
+    LINE = "opencode already records usage for another aart-cli (data /o); left as it is"
+
+    def _view(self) -> ArtifactUsageView:
+        return ArtifactUsageView(
+            "/db", (("opencode", "/plugin.js"),), notices=(("opencode", self.LINE),)
+        )
+
+    def test_the_settings_row_says_it_instead_of_promising_the_next_start(self) -> None:
+        settings = ConsumerSettings(artifact_usage=("opencode",))
+
+        said = artifact_usage_status(self._view(), "opencode", settings)
+
+        self.assertEqual(said[-1], self.LINE)
+        self.assertNotIn("next start", " ".join(said))
+
+    def test_activity_says_it(self) -> None:
+        self.assertIn(self.LINE, most_used(self._view()))
+
+
 class TheRunningHookTest(unittest.TestCase):
     def test_it_is_this_interpreter_and_this_package_s_script(self) -> None:
         hook = running_usage_hook("claude", data_root="relative/home")
@@ -417,6 +688,70 @@ class AnOlderActivityDatabaseTest(unittest.TestCase):
 
         self.assertIsInstance(written, Ok)
         self.assertEqual(read, [("older", ""), ("review", "")])
+
+
+class EnablingWhereAnotherInstallationRecordsTest(unittest.TestCase):
+    """`consume usage enable` says only what is true when the hook is left to another aart-cli."""
+
+    def _enable(self, env, *extra: str) -> tuple[int, str]:
+        out = io.StringIO()
+        with (
+            mock.patch.dict(os.environ, env.xdg, clear=False),
+            contextlib.redirect_stdout(out),
+            mock.patch("os.getcwd", return_value=str(env.project)),
+        ):
+            code = cli.main(["consume", "usage", "enable", "--harness", "opencode", *extra])
+        return code, out.getvalue()
+
+    def _setup(self, env) -> tuple[str, bytes]:
+        (env.home / ".config" / "opencode").mkdir(parents=True, exist_ok=True)
+        other = str(env.root / "other-aart")
+        written = set_usage_hook("opencode", True, user_home=str(env.home), data_root=other)
+        assert isinstance(written, Ok), written
+        return other, Path(harness_file("opencode", user_home=str(env.home))).read_bytes()
+
+    def test_it_says_what_is_true_and_is_refused(self) -> None:
+        with _environment() as env:
+            other, before = self._setup(env)
+
+            code, said = self._enable(env)
+
+            self.assertEqual(code, 1, said)
+            self.assertIn(
+                f"opencode already records usage for another aart-cli (data {other}); "
+                "left as it is",
+                said,
+            )
+            self.assertIn(
+                "turn it off in that aart-cli, or remove its data folder, then enable again", said
+            )
+            self.assertNotIn("Adds a hook", said)
+            self.assertNotIn("Kept only on this machine", said)
+            self.assertNotIn("Records each skill", said)
+            self.assertEqual(
+                Path(harness_file("opencode", user_home=str(env.home))).read_bytes(), before
+            )
+
+    def test_json_reports_it_as_a_field(self) -> None:
+        with _environment() as env:
+            self._setup(env)
+
+            code, said = self._enable(env, "--json")
+
+            document = json.loads(said)
+            self.assertEqual(code, 0, said)
+            self.assertEqual(document["left"], ["opencode"])
+            self.assertIn("left as it is", " ".join(document["said"]))
+            self.assertNotIn("Adds a hook", " ".join(document["said"]))
+
+    def test_a_hook_of_its_own_is_still_described(self) -> None:
+        with _environment() as env:
+            (env.home / ".config" / "opencode").mkdir(parents=True, exist_ok=True)
+
+            code, said = self._enable(env)
+
+            self.assertEqual(code, 0, said)
+            self.assertIn("Adds a hook to", said)
 
 
 if __name__ == "__main__":

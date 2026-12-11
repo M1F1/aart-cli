@@ -11124,6 +11124,28 @@ a value; it is not read-only after the review.
 - **Esc** leaves the form without Continue. Nothing changes: the person is back where `[e]` was
   pressed, with the plan and its review digest still valid.
 
+**Amended 2026-12-11 by D-554.** Where this disagrees with the D-546 and D-547 bullets above, this
+holds.
+
+- **What a person types or ticks is their answer.** Enter on the field is not needed. Continue takes
+  every value that has no problem: typed, ticked, kept from the installation, or an untouched
+  default. Enter still accepts a field and moves past it, and an accepted field is marked
+  `accepted`. A value is still not sent as an answer before Continue.
+- **Continue says what is missing.** While a value has a problem, or a single choice has nothing
+  chosen, the row reads `Continue: <input>: <problem>`, and Continue moves the cursor to the first
+  such field and prepares nothing. 22c follows the same two rules.
+- **Esc does not drop changes silently.** On the form `[e]` opened, when a value differs from the
+  plan's, Esc asks `Keep the changes / Discard them / Stay`. `[k]` does what Continue does, and
+  stays on the form where Continue would. `[d]` discards: back where `[e]` was pressed, with the
+  plan still valid. Esc stays. With nothing changed, Esc leaves at once. This covers 16.
+- **Ready says the values.** Every non-empty value that is not the declared default is listed as
+  `<input> = <value>` (with the artifact too where several are asked about), in both detail levels.
+
+**Amended 2026-12-11 by D-555.** A value set later is not listed among the values that are not the
+default: `AART_NOT_SET` is never shown there, and the "set later" warning already names the input.
+The list's heading is a bullet, `- configuration values that are not the default`, with the values
+indented under it.
+
 ## 172.5 07a Scope
 
 There is one row for each artifact and harness pair. The scopes offered for a pair are the ones
@@ -12742,6 +12764,17 @@ JSON files, in preparation for a telemetry server that does not exist yet.
   what it cannot read or write records nothing. Settings that are not JSON, or whose hooks are not
   the documented shape, are refused and left byte for byte; removing the hook removes aart-cli's
   entry only and keeps everyone else's; a plugin file aart-cli did not write is never deleted.
+- **A hook belongs to one aart-cli installation (D-556).** Several installations (another
+  `AART_CLI_HOME`) share one harness configuration. The owner of a hook is the data root it names,
+  read from the plugin's command or the settings entry. An installation writes, refreshes and removes
+  its own. Another's whose data root and interpreter both exist is never overwritten or removed, and
+  the person is told: `<harness> already records usage for another aart-cli (data <root>); left as it
+  is` -- where recording would be announced, in `consume usage show` (`--json`: `notice`), `enable`
+  and `disable`, on the Settings row and in Activity. The choice made there is still kept for this
+  installation. Another's whose data root or interpreter is gone is stale: turning recording on takes
+  it over, turning it off removes it, and each says so. A hook whose owner cannot be read counts as
+  another's that is alive, with `data unknown`. An installation records through a hook, and is
+  `hooked`, only when the hook is its own.
 - **Consent per harness.** Settings has one row per detected harness that can record:
   `Artifact usage <harness>: on|off`. When the cursor is on the row, the screen says what is
   recorded, what never is, the file the hook changes and where the uses are kept. Tabnine has no
@@ -12771,8 +12804,8 @@ harness, kind, name, project and moment, and no part of what the tool was called
 **INV-319 — Usage is recorded only in a harness whose row is on, and without asking only where the
 build says.** Until a person chooses, the rows that are on are exactly the harnesses baked from
 `AART_CLI_DEFAULT_USAGE_HARNESSES`, none when it is unset or `none`. A harness with its row off has
-no aart-cli hook; turning a row off removes that hook and leaves every other hook and plugin in its
-configuration as it was.
+no hook of this installation; turning a row off removes that hook, and a stale one (D-556), and
+leaves every other hook and plugin in its configuration as it was.
 
 **INV-320 — Concurrent writers lose nothing.** Any number of hooks and aart-cli commands writing to
 the Activity database at once, including while it is created, all record their rows.
@@ -13334,6 +13367,16 @@ code of `status`, `login` or `logout` and its own words for it.
 removed installation exactly when no installation of the same artifact remains on the machine,
 before its files are removed; a failed `logout` is reported and does not undo or block the removal.
 
+**INV-346 — A config change of an installation that keeps its own sign-in is reviewed and then
+checked.** aart-cli does not know which inputs a sign-in depends on and does not guess. The review
+of any change to a config value of such an installation (`consume inputs set`, screens 22a/22c/22d,
+the update screen's `[e]`, an install over an installation that is there) says: "<artifact> has
+its own sign-in; this change may need signing in again. aart-cli checks after the change." After
+the change aart-cli runs that installation's `status` and reports the answer; where it is not signed
+in, or `status` failed or timed out ("could not be checked"), the report gives
+`aart-cli consume setup <coordinate> --profile <h> --scope <s> [--project P] --yes`. The change
+stays done in every case. (Added 2026-12-11 by D-559.)
+
 # 220. A configuration value says what it is, and may be chosen from options
 
 Approved 2026-12-10, from installing m365-mcp: a default looked like something to fill in, an empty
@@ -13415,6 +13458,29 @@ in §172.4 (D-546); editing them after the review is not specified yet.
 - **A registration is its command and its arguments** (D-553). A harness entry that names the
   right launcher and other arguments, the harness argument included, is drift: install, update and
   repair rewrite it.
+- **A change review says both sides in words** (D-557, amends the `(empty) → <value>` rule above).
+  In `consume inputs set` and on screen 22d, a current value that is the default, stored or not, is
+  `<default> (default)`. Clearing says what empty means: `(empty: <empty_means>)`, else
+  `<default> (default)`, else `(empty)`. Setting an optional input that holds nothing to empty is
+  not an error: the command says it is already empty and what that means, writes nothing and exits
+  0 (JSON `changed: false`).
+- **The listing names the options** (D-557). Beside the `set` command of an input with `choices`,
+  `consume inputs list` says `INPUT=VALUE (one of: …)`, or `(one or more of: …, comma separated)`,
+  on a line of its own.
+- **A local checkout is not adopted** (D-557). When `maintain upstream adopt` refuses a path or a
+  `file:` URL, it also names `maintain upstream scan` and `maintain candidate promote --checkout`.
+
+**Amended 2026-12-11 by D-558.** Screen 22c edits a value with the field of 07 (§172.4):
+
+- **The same field.** Its label and value on one line with the `(default)`, `(changed, default: …)`
+  and `(empty: …)` words, one row per option for `choices`, the problem or validation hint under it,
+  the same keys, and `[d] Reset to default` in the legend where there is something to go back to.
+- **What it opens with.** The value the chosen harnesses share; nothing stored is the default.
+  Where they differ, nothing is chosen and Continue is refused until the person types, ticks or
+  resets.
+- **Continue and Esc** are §172.4's. An optional value may be left empty, which clears it. Esc with
+  a changed value asks `Keep the changes / Discard them / Stay`. Returning from 22d keeps the change.
+  The change is still made only through 22d's review.
 
 **INV-346 — A value outside the declared options is never stored.** For an input that declares
 `choices`, every value aart-cli writes to a configuration file is made of those options, in the
