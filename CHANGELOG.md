@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.35.0](https://github.com/M1F1/aart-cli/compare/v0.34.0...v0.35.0) (2026-12-11)
+
+
+### Added
+
+* **inputs:** config values declare their options and what empty means, show whether each is the default, can be edited from every install screen that shows them, and can be set later even when left empty ([08353b7](https://github.com/M1F1/aart-cli/commit/08353b777da78515659129c41429d42df15d864c))
+
+
+### Fixed
+
+* **inputs:** consume inputs and the variables screens pick an installation by its project ([08353b7](https://github.com/M1F1/aart-cli/commit/08353b777da78515659129c41429d42df15d864c))
+* **uninstall:** a project-scope uninstall, status, update or doctor acts only on that project's installations, and a symlinked spelling of a project is the same project, and doctor stays environment-wide ([08353b7](https://github.com/M1F1/aart-cli/commit/08353b777da78515659129c41429d42df15d864c))
+
 ## [0.34.0](https://github.com/M1F1/aart-cli/compare/v0.33.0...v0.34.0) (2026-12-10)
 
 
