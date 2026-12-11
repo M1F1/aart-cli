@@ -1555,10 +1555,22 @@ class ConfigurationFileView:
     #: because three harnesses are three files that all carry it. Empty where the record names no
     #: owner, and `row` is then the coordinate.
     installation: str = ""
+    #: What each declared input says about itself: (input, default, empty_means). It is what lets a
+    #: screen say `(default)` and `(empty: …)` as `consume inputs list` does, and list an input
+    #: that holds no value (D-550). Empty where the declarations could not be read.
+    marks: tuple[tuple[str, str | None, str | None], ...] = ()
 
     def __post_init__(self) -> None:
         if (
-            not isinstance(self.coordinate, str)
+            not isinstance(self.marks, tuple)
+            or any(
+                not isinstance(item, tuple)
+                or len(item) != 3
+                or not isinstance(item[0], str)
+                or any(not isinstance(part, (str, type(None))) for part in item[1:])
+                for item in self.marks
+            )
+            or not isinstance(self.coordinate, str)
             or not self.coordinate
             or not isinstance(self.harness, str)
             or not self.harness

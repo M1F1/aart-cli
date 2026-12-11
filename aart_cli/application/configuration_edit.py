@@ -18,7 +18,7 @@ from aart_cli.domain.configuration_files import (
 )
 from aart_cli.domain.diagnostics import Diagnostic, DiagnosticCode, Severity
 from aart_cli.domain.effects import WriteFile
-from aart_cli.domain.identifiers import InputId
+from aart_cli.domain.identifiers import InputId, ObjectDigest
 from aart_cli.domain.inputs import (
     InputChoices,
     InputValidation,
@@ -34,6 +34,7 @@ __all__ = [
     "CONFIGURATION_EDIT_INVALID",
     "ConfigurationEdit",
     "EditedConfigurationFile",
+    "EditedLauncher",
     "plan_configuration_edit",
 ]
 
@@ -69,12 +70,37 @@ class EditedConfigurationFile:
 
 
 @dataclass(frozen=True, slots=True)
+class EditedLauncher:
+    """A launcher that did not read the edited input, and the one that does (D-550)."""
+
+    path: str
+    previous: ObjectDigest
+    updated: ObjectDigest
+    content: bytes
+
+    def __post_init__(self) -> None:
+        if (
+            not isinstance(self.path, str)
+            or not self.path.startswith("/")
+            or not isinstance(self.content, bytes)
+            or sha256_bytes(self.content) != self.updated
+            or self.previous == self.updated
+        ):
+            raise ValueError("an edited launcher is invalid")
+
+
+@dataclass(frozen=True, slots=True)
 class ConfigurationEdit:
-    """The updated receipt and CONFIGURATION-only replacements for one reviewed edit."""
+    """The updated receipt and replacements for one reviewed edit.
+
+    The replacements are the chosen harnesses' configuration files and, when the launcher did not
+    yet read the input, the launcher (D-550).
+    """
 
     receipt: InstallationReceipt
     replacements: tuple[DesiredComponent, ...]
     files: tuple[EditedConfigurationFile, ...]
+    launcher: EditedLauncher | None = None
 
     def __post_init__(self) -> None:
         if (
@@ -82,9 +108,9 @@ class ConfigurationEdit:
             or not self.files
             or any(not isinstance(item, EditedConfigurationFile) for item in self.files)
             or len({item.harness for item in self.files}) != len(self.files)
-            or len(self.replacements) != len(self.files)
+            or len(self.replacements) != len(self.files) + (self.launcher is not None)
             or any(
-                item.id.component is not Component.CONFIGURATION
+                item.id.component not in {Component.CONFIGURATION, Component.LAUNCHER}
                 or len(item.effects) != 1
                 or not isinstance(item.effects[0], WriteFile)
                 for item in self.replacements
@@ -101,8 +127,15 @@ def plan_configuration_edit(
     value: str,
     current_files: tuple[tuple[str, bytes], ...],
     validation: InputValidation | InputChoices | None = None,
+    required: bool = True,
+    launcher: tuple[str, bytes] | None = None,
 ) -> Result[ConfigurationEdit]:
-    """Replace ``input_id`` in exactly ``harnesses`` from an unchanged reviewed baseline."""
+    """Replace ``input_id`` in exactly ``harnesses`` from an unchanged reviewed baseline.
+
+    Any input the artifact declares can be set, whether or not the file holds it yet (D-550). An
+    empty ``value`` clears an optional input: its line leaves the file. ``launcher`` is the path
+    and text of a launcher that reads the input, offered when the installed one does not.
+    """
 
     if not isinstance(receipt, InstallationReceipt) or not isinstance(input_id, InputId):
         return _error("editing configuration needs an installed runtime artifact and input")
@@ -112,11 +145,13 @@ def plan_configuration_edit(
         return _error("a configuration edit names the same harness more than once")
     if any(not isinstance(item, str) or not item for item in harnesses):
         return _error("a configuration edit contains an invalid harness")
-    value = normalize_config_value(validation, value)
-    problem = configuration_value_problem(value)
+    clearing = value == "" and not required
+    if not clearing:
+        value = normalize_config_value(validation, value)
+    problem = None if clearing else configuration_value_problem(value)
     if problem is not None:
         return _error(f"the new configuration value is invalid: {problem}")
-    validation_problem = validate_config_value(validation, value)
+    validation_problem = None if clearing else validate_config_value(validation, value)
     if validation_problem is not None:
         assert validation is not None
         if isinstance(validation, InputChoices):
@@ -176,9 +211,10 @@ def plan_configuration_edit(
         if isinstance(parsed, Err):
             return _error(f"{harness}'s configuration is not in AART's supported format")
         values = dict(parsed.value)
-        if input_id not in values:
-            return _error(f"{harness}'s configuration does not declare {input_id}")
-        values[input_id] = value
+        if clearing:
+            values.pop(input_id, None)
+        else:
+            values[input_id] = value
         rendered = render_configuration_file(
             receipt.artifact,
             harness,
@@ -198,13 +234,23 @@ def plan_configuration_edit(
             )
         )
 
-    try:
-        return Ok(
-            ConfigurationEdit(
-                replace(receipt, configuration_files=tuple(updated_records.values())),
-                tuple(replacements),
-                tuple(edited),
+    rewritten: EditedLauncher | None = None
+    updated_receipt = replace(receipt, configuration_files=tuple(updated_records.values()))
+    if launcher is not None:
+        path, launcher_content = launcher
+        digest = sha256_bytes(launcher_content)
+        if path != receipt.launcher or digest == receipt.launcher_digest:
+            return _error("the launcher offered for this edit is not a different launcher")
+        rewritten = EditedLauncher(path, receipt.launcher_digest, digest, launcher_content)
+        replacements.append(
+            DesiredComponent(
+                ComponentId(Component.LAUNCHER),
+                (WriteFile(path, str(digest), True),),
             )
         )
+        updated_receipt = replace(updated_receipt, launcher_digest=digest)
+
+    try:
+        return Ok(ConfigurationEdit(updated_receipt, tuple(replacements), tuple(edited), rewritten))
     except ValueError as error:
         return _error(f"the configuration edit cannot be planned: {error}")

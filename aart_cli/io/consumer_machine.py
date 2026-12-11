@@ -59,6 +59,7 @@ from aart_cli.domain.harness import (
     settings_files,
 )
 from aart_cli.domain.identifiers import ArtifactCoordinate
+from aart_cli.domain.inputs import ConfigInput
 from aart_cli.domain.installation_owner import (
     installation_key,
     owner_in_environment,
@@ -73,11 +74,14 @@ from aart_cli.domain.result import Err, Ok, Result
 from aart_cli.install_state.model import InstallScope
 from aart_cli.install_state.paths import install_state_paths
 from aart_cli.install_state.schema import parse_install_state
+from aart_cli.protocol.authoring import read_package_description
 from aart_cli.protocol.hashing import sha256_bytes
+from aart_cli.store.model import ObjectReadRequest, object_store_paths
 
 from .credentials import CredentialProviderPort
 from .harness import HarnessRegistryPort, LocalHarnessRegistry, ScopedHarnessRegistry
 from .installation_observation import COMPONENT_STATE
+from .object_store import read_object
 from .receipt_store import LocalReceiptStore
 from .runtime_projection import observe_installation, observe_placement
 
@@ -383,6 +387,52 @@ def read_configuration_files(
     return Ok(tuple(views))
 
 
+def with_declared_inputs(
+    configurations: tuple[ConfigurationFileView, ...],
+    inspections: tuple[InstalledInspection, ...],
+    data_root: str,
+) -> tuple[ConfigurationFileView, ...]:
+    """Add every declared `kind: config` input to its installation's files (D-550).
+
+    A file holds only the values that were stored, so an input left empty at install is in none;
+    the approved description each installation retains is what says it exists, and what its default
+    and its empty meaning are. An installation whose description cannot be read is left as it was.
+    """
+
+    declared: dict[str, tuple[tuple[str, str | None, str | None], ...]] = {}
+    for inspection in inspections:
+        receipt = inspection.record.receipt
+        if not isinstance(receipt, InstallationReceipt) or receipt.object_digest is None:
+            continue
+        loaded = read_object(
+            ObjectReadRequest(object_store_paths(data_root), receipt.object_digest)
+        )
+        if isinstance(loaded, Err) or loaded.value is None:
+            continue
+        described = read_package_description(loaded.value.candidate.entries)
+        if isinstance(described, Err):
+            continue
+        declared[installation_key(inspection.record.coordinate, receipt.owner)] = tuple(
+            (
+                item.id.value,
+                item.default,
+                None if item.guidance is None else item.guidance.empty_means,
+            )
+            for item in described.value.inputs
+            if isinstance(item, ConfigInput)
+        )
+    return tuple(
+        replace(
+            view,
+            inputs=(*view.inputs, *(name for name, _, _ in marks if name not in view.inputs)),
+            marks=marks,
+        )
+        if (marks := declared.get(view.row))
+        else view
+        for view in configurations
+    )
+
+
 def read_installed_inspections(
     *,
     state_root: str,
@@ -598,7 +648,9 @@ def read_consumer_machine(
             credentials=tuple(observations),
             actions=actions.value,
             unadopted=tuple(unadopted),
-            configurations=read.value.configurations,
+            configurations=with_declared_inputs(
+                read.value.configurations, read.value.inspections, data_root
+            ),
             today=today,
         )
     )

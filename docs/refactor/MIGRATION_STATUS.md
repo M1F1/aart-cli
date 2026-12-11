@@ -9,6 +9,11 @@ contract tested then. Current obligations are in `NEXT.md`, `plan.json` and
 values; Continue prepares the plan again with the new answers, Esc leaves it unchanged. Evidence:
 `tests/config_values_tui_test.py`; the real-install e2e modules fail here on `ensurepip` (B-297).
 
+**2026-12-11, B-291 (D-550): every declared config input can be set after install.**
+`consume inputs set` and 22/22a accept an input left empty; the launcher reads every declared
+input and does not pass an empty optional one; a configuration edit rewrites an older launcher.
+Evidence: `tests/config_values_test.py`, `tests/config_values_tui_test.py`.
+
 **2026-12-10, CONFIG-VALUES part 2 (§172.4, D-546): screen 07 says what each value is and draws choices as options.**
 Form and summary mark default, changed and empty values; `choices` are option rows; `[d]` resets;
 Continue accepts untouched defaults. An input that stored nothing is said `(default)`, and

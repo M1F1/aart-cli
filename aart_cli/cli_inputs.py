@@ -26,6 +26,7 @@ from .application.consumer_ui import (
     ConsumerUiEventKind,
 )
 from .application.credentials_and_variables import (
+    ConfigurationValue,
     InstallationInputs,
     InstallationSelector,
     credential_setting,
@@ -33,7 +34,6 @@ from .application.credentials_and_variables import (
     installation_inputs,
     installation_parts,
     select_installations,
-    unstored_inputs,
 )
 from .commands._artifact_account import installation_sign_ins
 from .consumer_actions import LocalConsumerActions
@@ -196,6 +196,14 @@ def _value_facts(
     return facts if known else {**facts, "is_default": False}
 
 
+def _effective(declared: ConfigInput | None, held: ConfigurationValue) -> str | None:
+    """What the input runs with: its stored value, else its default (§220)."""
+
+    if held.value is not None or declared is None or held.state in {"missing", "unreadable"}:
+        return held.value
+    return declared.default
+
+
 def _installations(
     actions: LocalConsumerActions, declarations: dict[str, tuple[ConfigInput, ...]]
 ) -> tuple[str, ...]:
@@ -222,8 +230,6 @@ def _list(request: Request, actions: LocalConsumerActions) -> int:
     for key in (item for item in keys if item in named):
         inputs = _inputs(actions, key)
         declared = {item.id.value: item for item in declarations.get(key, ())}
-        files = actions.source().screens.configurations_for(key)
-        unstored = unstored_inputs(declarations.get(key, ()), files)
         documents.append(
             {
                 "installation": key,
@@ -236,7 +242,9 @@ def _list(request: Request, actions: LocalConsumerActions) -> int:
                     *(
                         {
                             "input": item.input,
-                            "value": item.value,
+                            # §220: nothing stored runs its default, or is empty; setting it is
+                            # the same command as for any value (D-550).
+                            "value": _effective(declared.get(item.input), item),
                             "placeholder": item.placeholder,
                             "path": item.path,
                             "state": item.state,
@@ -248,20 +256,6 @@ def _list(request: Request, actions: LocalConsumerActions) -> int:
                             ),
                         }
                         for item in inputs.configuration
-                    ),
-                    # §220: nothing stored, so it runs its default or is empty. No command:
-                    # `set` changes only a value the installation already holds.
-                    *(
-                        {
-                            "input": item.id.value,
-                            "value": item.default,
-                            "placeholder": False,
-                            "path": files[0].path if files else None,
-                            "state": files[0].state if files else None,
-                            "command": None,
-                            **_value_facts(item, None),
-                        }
-                        for item in unstored
                     ),
                 ],
                 "credentials": [
@@ -285,20 +279,16 @@ def _list(request: Request, actions: LocalConsumerActions) -> int:
         if inputs.root:
             lines.append(f"  Root: {inputs.root}")
         for value in inputs.configuration:
-            shown: str | None = "not set"
-            if value.value is not None:
-                item = declared.get(value.input)
+            item = declared.get(value.input)
+            if item is None:
+                shown = "not set" if value.value is None else value.value
+            else:
                 shown = (
-                    value.value
-                    if item is None
-                    else config_value_text(value.value, item.default, _empty_means(item))
+                    config_value_text(value.value, item.default, _empty_means(item)) or "(empty)"
                 )
             lines.append(f"  {value.input} = {shown}")
             if value.placeholder or value.value is None:
                 lines.append(f"    set it: {_command('set', key, f'{value.input}=VALUE')}")
-        for item in unstored:
-            said = config_value_text(None, item.default, _empty_means(item))
-            lines.append(f"  {item.id.value} = {said or '(empty)'}")
         for view in inputs.credentials:
             lines.append(
                 f"  {view.input}: {credential_state(view)}"
@@ -341,6 +331,13 @@ def _sign_ins(request: Request, keys: frozenset[str]) -> dict[str, SignInView]:
 
 def _notice(update) -> tuple[str, ...]:
     return tuple(update.source.screens.notice)
+
+
+def _rewrites_launcher(update) -> bool:
+    """Whether the prepared change also rewrites the installation's launcher (D-550)."""
+
+    plan = update.source.screens.lifecycle
+    return plan is not None and any(item.component == "launcher" for item in plan.drift)
 
 
 def _prepared(update, refusal: str) -> str:
@@ -392,41 +389,44 @@ def _set(request: Request, actions: LocalConsumerActions, inputs: InstallationIn
         ),
         None,
     )
-    if declared is not None:
+    if declared is not None and value != "":
         value = normalize_config_value(declared.rule, value)
-    if not held and declared is not None:
-        raise _Refusal(
-            f"{describe_installation(key)} holds no value for {input_id}; this command changes "
-            "only a value the installation already holds",
-            "aart-cli consume inputs list shows each installation and its inputs",
-        )
-    if not held:
+    files = actions.source().screens.configurations_for(key)
+    # Any declared input can be set, whether or not the file holds it yet (D-550).
+    if not held and (declared is None or not files):
         raise _Refusal(
             f"{describe_installation(key)} has no configuration input {input_id}",
             "aart-cli consume inputs list shows each installation and its inputs",
         )
+    if declared is not None and value == "" and declared.required:
+        raise _Refusal(f"{input_id} is required, so it cannot be set to empty")
+    path = held[0].path if held else files[0].path
+    before = held[0].value if held else None
     update = actions.handle(
         ConsumerUiCommand(
             ConsumerUiCommandKind.PREPARE_ACTION,
             action=ConsumerActionKind.CONFIGURE,
             focus=key,
             config_answers=((input_id, value),),
-            targets=tuple(dict.fromkeys(item.harness for item in held)),
+            targets=tuple(dict.fromkeys(item.harness for item in held)) or (inputs.harness,),
         )
     )
     digest = _prepared(update, f"{input_id} cannot be changed to this value")
+    rewritten = _rewrites_launcher(update)
     review: dict[str, object] = {
         "installation": key,
         "input": input_id,
-        "from": held[0].value,
+        "from": before,
         "to": value,
-        "path": held[0].path,
+        "path": path,
+        "launcher_rewritten": rewritten,
     }
     lines = (
         f"Change {input_id} of {describe_installation(key)}",
-        f"  from: {'not set' if held[0].value is None else held[0].value}",
-        f"  to:   {value}",
-        f"  file: {held[0].path}",
+        f"  from: {'(empty)' if before is None else before}",
+        f"  to:   {'(empty)' if value == '' else value}",
+        f"  file: {path}",
+        *(("  launcher: rewritten to read this input",) if rewritten else ()),
         f"review_digest: {digest}",
     )
     if not request.yes:
@@ -456,7 +456,10 @@ def _set(request: Request, actions: LocalConsumerActions, inputs: InstallationIn
             "recorded_at": executed.event.text,
             **review,
         },
-        (f"Changed {input_id} of {describe_installation(key)} to {value}.",),
+        (
+            f"Changed {input_id} of {describe_installation(key)} to "
+            f"{'(empty)' if value == '' else value}.",
+        ),
     )
     return _common.OK
 

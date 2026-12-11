@@ -12,12 +12,17 @@ import copy
 import io
 import json
 import os
+import pathlib
+import re
+import subprocess
+import tempfile
 import unittest
 from unittest import mock
 
 from aart_cli import __version__, cli
 from aart_cli.application.configuration_edit import plan_configuration_edit
 from aart_cli.application.consumer_ui import InstallationConfigField
+from aart_cli.domain.identifiers import InputId
 from aart_cli.domain.inputs import (
     ChoiceOption,
     ConfigInput,
@@ -408,8 +413,8 @@ class InputsCommandTest(unittest.TestCase):
             self.assertTrue(values["client-id"]["is_default"])
             self.assertIsNone(values["send-chats"]["value"])
             self.assertEqual(values["send-chats"]["empty_means"], "no chat")
-            # Nothing can set a value the file does not hold yet, so no command is offered.
-            self.assertIsNone(values["send-chats"]["command"])
+            # B-291 (D-550): an input holding nothing can be set, so a command is offered.
+            self.assertIn("send-chats=VALUE", values["send-chats"]["command"])
             self.assertNotIn("empty_means", values["tenant"])
 
     def test_set_refuses_an_outside_value_and_normalizes_a_valid_one(self) -> None:
@@ -430,6 +435,181 @@ class InputsCommandTest(unittest.TestCase):
             self.assertEqual(code, 0, out)
             self.assertEqual(json.loads(out)["to"], "teams-read,teams-send")
             self.assertIn("tools=teams-read,teams-send\n", _config_file(env))
+
+
+CHATS = "19:abc@thread.v2"
+
+
+def _root(env):
+    return env.project / ".claude/aart-cli/mcp/company/github"
+
+
+def _launcher(env) -> str:
+    return (_root(env) / "launch.sh").read_text(encoding="utf-8")
+
+
+def _launched(env, workdir: str) -> dict[str, str]:
+    """Run the installed launcher with an interpreter that prints the server's environment."""
+
+    root = pathlib.Path(workdir)
+    probe = root / "probe.sh"
+    probe.write_text(
+        "#!/bin/sh\nfor name in SEND_CHATS NOTE TOOLS TENANT; do\n"
+        '  eval "if [ \\"\\${$name+set}\\" ]; then printf \'%s=%s\\\\n\' $name \\"\\$$name\\"; fi"\n'
+        "done\n",
+        encoding="utf-8",
+    )
+    probe.chmod(0o700)
+    text = re.sub(
+        r"^AART_CLI_INTERPRETER=.*$", f"AART_CLI_INTERPRETER={probe}", _launcher(env), flags=re.M
+    )
+    script = root / "launch.sh"
+    script.write_text(text, encoding="utf-8")
+    ran = subprocess.run(
+        ["/bin/sh", str(script), "claude"],
+        capture_output=True,
+        text=True,
+        check=True,
+        env={"PATH": "/usr/bin:/bin"},
+    )
+    return dict(line.split("=", 1) for line in ran.stdout.splitlines())
+
+
+class EditPlanTest(unittest.TestCase):
+    def test_an_option_input_absent_from_the_file_is_normalized_and_checked(self) -> None:
+        receipt_value, contents = _configured(("claude",))
+
+        planned = plan_configuration_edit(
+            receipt_value,
+            input_id=InputId("mode"),
+            harnesses=("claude",),
+            value="teams-send, teams-read",
+            current_files=contents,
+            validation=CHOICES,
+        )
+        self.assertIsInstance(planned, Ok, getattr(planned, "diagnostics", ()))
+        assert isinstance(planned, Ok)
+        self.assertIn(b"mode=teams-read,teams-send\n", planned.value.files[0].content)
+
+        refused = plan_configuration_edit(
+            receipt_value,
+            input_id=InputId("mode"),
+            harnesses=("claude",),
+            value="teams-write",
+            current_files=contents,
+            validation=CHOICES,
+        )
+        self.assertIsInstance(refused, Err)
+
+    def test_clearing_needs_an_optional_input(self) -> None:
+        receipt_value, contents = _configured(("claude",))
+        for required, expected in ((False, Ok), (True, Err)):
+            with self.subTest(required=required):
+                planned = plan_configuration_edit(
+                    receipt_value,
+                    input_id=INPUT,
+                    harnesses=("claude",),
+                    value="",
+                    current_files=contents,
+                    required=required,
+                )
+                self.assertIsInstance(planned, expected)
+                if required is False:
+                    assert isinstance(planned, Ok)
+                    self.assertNotIn(b"github-org=", planned.value.files[0].content)
+
+
+class SetLaterTest(unittest.TestCase):
+    """B-291 (D-550): an input left empty at install can be set afterwards."""
+
+    def test_an_empty_input_is_set_exported_and_reviewed_as_empty_to_value(self) -> None:
+        with _environment(authored=AUTHORED_M365) as env, tempfile.TemporaryDirectory() as work:
+            code, payload = env.run(*INSTALL, "--yes")
+            self.assertEqual(code, 0, payload)
+            self.assertNotIn("SEND_CHATS", _launched(env, work))
+
+            code, out = _inputs(env, "set", NAME, f"send-chats={CHATS}")
+            self.assertEqual(code, 0, out)
+            self.assertIsNone(json.loads(out)["from"])
+            code, text = _inputs(env, "set", NAME, f"send-chats={CHATS}", as_json=False)
+            self.assertIn("from: (empty)", text)
+            self.assertIn(f"to:   {CHATS}", text)
+
+            code, out = _inputs(env, "set", NAME, f"send-chats={CHATS}", "--yes")
+            self.assertEqual(code, 0, out)
+
+            self.assertIn(f"send-chats={CHATS}\n", _config_file(env))
+            self.assertIn("AART_CLI_CONFIG_SEND_CHATS", _launcher(env))
+            self.assertEqual(_launched(env, work)["SEND_CHATS"], CHATS)
+            # The receipt knows the file: a second edit is not drift.
+            code, out = _inputs(env, "set", NAME, "tools=teams-send", "--yes")
+            self.assertEqual(code, 0, out)
+
+    def test_the_launcher_exports_every_declared_input_and_leaves_an_empty_one_unset(self) -> None:
+        with _environment(authored=AUTHORED_M365) as env, tempfile.TemporaryDirectory() as work:
+            code, payload = env.run(*INSTALL, "--yes")
+            self.assertEqual(code, 0, payload)
+
+            launcher = _launcher(env)
+            for variable in ("SEND_CHATS", "NOTE"):
+                self.assertIn(f"AART_CLI_CONFIG_{variable}", launcher)
+            exported = _launched(env, work)
+            self.assertNotIn("SEND_CHATS", exported)
+            self.assertNotIn("NOTE", exported)
+            self.assertEqual(exported["TENANT"], "organizations")
+
+    def test_an_option_value_set_later_is_validated_and_normalized(self) -> None:
+        with _environment(authored=AUTHORED_M365) as env:
+            code, payload = env.run(*INSTALL, "--yes")
+            self.assertEqual(code, 0, payload)
+            code, out = _inputs(env, "set", NAME, "tools=teams-write", "--yes")
+            self.assertNotEqual(code, 0, out)
+            self.assertIn("is not one of teams-read, teams-send", out)
+
+    def test_clearing_an_optional_value_works_and_a_required_one_is_refused(self) -> None:
+        with _environment(authored=AUTHORED_M365) as env, tempfile.TemporaryDirectory() as work:
+            code, payload = env.run(*INSTALL, *_answer(f"send-chats={CHATS}"), "--yes")
+            self.assertEqual(code, 0, payload)
+            self.assertEqual(_launched(env, work)["SEND_CHATS"], CHATS)
+
+            code, out = _inputs(env, "set", NAME, "send-chats=", "--yes")
+            self.assertEqual(code, 0, out)
+            self.assertNotIn("send-chats=", _config_file(env))
+            self.assertNotIn("SEND_CHATS", _launched(env, work))
+            self.assertEqual(json.loads(out)["to"], "")
+
+            before = _config_file(env)
+            code, out = _inputs(env, "set", NAME, "client-id=", "--yes")
+            self.assertNotEqual(code, 0, out)
+            self.assertEqual(_config_file(env), before)
+
+    def test_an_installation_whose_launcher_predates_the_fix_gets_it_in_the_reviewed_edit(
+        self,
+    ) -> None:
+        from aart_cli.application import artifact_installation
+
+        real = artifact_installation.generate_launcher
+
+        def as_before(environment, contract, bound, **kwargs):
+            kwargs.pop("declared", None)
+            return real(environment, contract, bound, **kwargs)
+
+        with _environment(authored=AUTHORED_M365) as env, tempfile.TemporaryDirectory() as work:
+            with mock.patch.object(artifact_installation, "generate_launcher", as_before):
+                code, payload = env.run(*INSTALL, "--yes")
+            self.assertEqual(code, 0, payload)
+            self.assertNotIn("SEND_CHATS", _launcher(env))
+
+            code, out = _inputs(env, "set", NAME, f"send-chats={CHATS}")
+            self.assertEqual(code, 0, out)
+            review = json.loads(out)
+            self.assertTrue(review["launcher_rewritten"], review)
+            code, out = _inputs(env, "set", NAME, f"send-chats={CHATS}", "--yes")
+            self.assertEqual(code, 0, out)
+
+            self.assertEqual(_launched(env, work)["SEND_CHATS"], CHATS)
+            code, out = _inputs(env, "set", NAME, "tools=teams-send", "--yes")
+            self.assertEqual(code, 0, out)
 
 
 if __name__ == "__main__":

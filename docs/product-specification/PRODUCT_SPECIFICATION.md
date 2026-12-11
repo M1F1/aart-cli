@@ -13389,8 +13389,22 @@ in §172.4 (D-546); editing them after the review is not specified yet.
   default: it is said `(default)` and its `is_default` is true, also where `current` is null.
   `consume inputs list` lists every declared configuration input of an installation, including one
   that stored none: the stored value, else the default marked `(default)`, else empty, with
-  `(empty: <empty_means>)` when declared and `(empty)` otherwise. `set` still changes only a
-  stored value.
+  `(empty: <empty_means>)` when declared and `(empty)` otherwise.
+- **Every declared input can be set later** (D-550, amends D-546's "`set` changes only a stored
+  value" and §172.4's edit of stored values). `consume inputs set`, and screens 22/22a, accept any
+  `kind: config` input the installation declares, whether or not it held a value at install, with
+  the validation, options and normalization it has at install. Screen 22a lists it with the marks
+  of `inputs list`; a review shows `(empty) → <value>`. Setting an optional input to empty clears
+  it: its line leaves the file and it means what `empty_means` says. A required input refuses
+  empty. An installation always has its configuration file when it declares a config input, even
+  holding nothing.
+- **The launcher passes every declared config input** (D-550, amends §97's launcher). It reads
+  every declared `kind: config` input from the starting harness's file, not only those that held a
+  value at install. A required input without a value stops the start; an optional input that is
+  empty or absent is **not passed at all** (the variable stays unset, the argument is left out),
+  so the server's own default applies. A configuration edit of an input an older launcher does
+  not read rewrites the launcher in the same reviewed change (the review says so, and the receipt's
+  launcher digest follows).
 
 **INV-346 — A value outside the declared options is never stored.** For an input that declares
 `choices`, every value aart-cli writes to a configuration file is made of those options, in the

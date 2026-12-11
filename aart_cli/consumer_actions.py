@@ -127,6 +127,7 @@ from aart_cli.application.maintainer_views import (
     project_source_sync_result,
     project_source_sync_review,
 )
+from aart_cli.application.runtime_projection import launcher_reads, regenerate_launcher
 from aart_cli.application.telemetry_settings import TelemetryView
 from aart_cli.application.usage_recording import ArtifactUsageView
 from aart_cli.authoring.check import AuthorCheckReport
@@ -163,6 +164,7 @@ from aart_cli.domain.inputs import (
     SecretProviderReference,
     is_skipped_value,
 )
+from aart_cli.domain.install_description import InstallDescription
 from aart_cli.domain.installation_owner import (
     InstallationOwner,
     credential_address,
@@ -170,7 +172,7 @@ from aart_cli.domain.installation_owner import (
     installation_key,
 )
 from aart_cli.domain.policies import EffectivePolicy
-from aart_cli.domain.python_runtime import PythonInstaller
+from aart_cli.domain.python_runtime import ArtifactEnvironment, PythonInstaller
 from aart_cli.domain.receipts import ArtifactReceipt, InstallationReceipt, InstalledRecord
 from aart_cli.domain.reconciliation import DesiredState
 from aart_cli.domain.result import Err, Ok, Result
@@ -3124,8 +3126,8 @@ class LocalConsumerActions:
                 )
         return declared
 
-    def _installed_inputs(self, record: InstalledRecord) -> Result[tuple[RuntimeInput, ...]]:
-        """Read an installed artifact's approved input declarations from its immutable object."""
+    def _installed_description(self, record: InstalledRecord) -> Result[InstallDescription]:
+        """Read an installed artifact's approved description from its immutable object."""
 
         receipt = record.receipt
         if not isinstance(receipt, InstallationReceipt) or receipt.object_digest is None:
@@ -3155,7 +3157,12 @@ class LocalConsumerActions:
                     ),
                 )
             )
-        described = read_package_description(loaded.value.candidate.entries)
+        return read_package_description(loaded.value.candidate.entries)
+
+    def _installed_inputs(self, record: InstalledRecord) -> Result[tuple[RuntimeInput, ...]]:
+        """An installed artifact's approved input declarations, from its immutable object."""
+
+        described = self._installed_description(record)
         if isinstance(described, Err):
             return described
         return Ok(described.value.inputs)
@@ -3174,12 +3181,12 @@ class LocalConsumerActions:
             input_id = InputId(identifier)
         except ValueError:
             return self._declined(command, _lines("the chosen configuration input is invalid"))
-        declarations = self._installed_inputs(inspected.value[0].record)
-        if isinstance(declarations, Err):
-            return self._declined(command, _refusal(declarations.diagnostics))
+        description = self._installed_description(inspected.value[0].record)
+        if isinstance(description, Err):
+            return self._declined(command, _refusal(description.diagnostics))
         declared = tuple(
             item
-            for item in declarations.value
+            for item in description.value.inputs
             if isinstance(item, ConfigInput) and item.id == input_id
         )
         if len(declared) != 1:
@@ -3194,6 +3201,8 @@ class LocalConsumerActions:
             value=value,
             policy=self._context.policy,
             validation=declared[0].rule,
+            required=declared[0].required,
+            launcher=self._launcher_reading(inspected.value[0], description.value, input_id),
         )
         if isinstance(prepared, Err):
             return self._declined(command, _refusal(prepared.diagnostics))
@@ -3211,6 +3220,37 @@ class LocalConsumerActions:
                 review_digest=str(prepared.value.review_digest),
             ),
         )
+
+    def _launcher_reading(
+        self, inspection: InstalledInspection, description: InstallDescription, input_id: InputId
+    ) -> Callable[[str], bytes | None] | None:
+        """How a configuration edit gives a launcher that predates `input_id` the line it lacks.
+
+        The installed launcher is kept when it already reads the input. Otherwise the one this
+        aart-cli generates for the installation takes its place in the same reviewed change
+        (D-550), built from what the receipt records.
+        """
+
+        receipt = inspection.record.receipt
+        contract = description.contract
+        if not isinstance(receipt, InstallationReceipt) or contract is None:
+            return None
+
+        def rewrite(current: str) -> bytes | None:
+            if launcher_reads(current, input_id):
+                return None
+            regenerated = regenerate_launcher(
+                ArtifactEnvironment(receipt.artifact, receipt.root),
+                contract,
+                description.inputs,
+                receipt.credentials,
+                resolvers=self._context.credential_providers,  # type: ignore[arg-type]
+            )
+            if isinstance(regenerated, Err):
+                return None
+            return regenerated.value.content.encode("utf-8")
+
+        return rewrite
 
     def _prepare_uninstall(self, command: ConsumerUiCommand) -> ConsumerActionUpdate:
         targets = self._targets(command)

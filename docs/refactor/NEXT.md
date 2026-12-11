@@ -1,6 +1,13 @@
 # AART Refactor — Next Work
 
-## Where the work is (2026-12-10, CONFIG-VALUES part 3)
+## Where the work is (2026-12-11, B-291 fix before the release)
+
+**B-291 done** (D-550): any declared config input can be set after install (CLI and 22/22a), the
+launcher passes every declared input (an empty optional one is not passed), and a configuration
+edit rewrites a launcher that predates the input. B-298 open. Not pushed. Evidence:
+`tests/config_values_test.py`, `tests/config_values_tui_test.py`.
+
+## Where the work was (2026-12-10, CONFIG-VALUES part 3)
 
 **CONFIG-VALUES part 3** (§161.5, §172.4, §173.7, D-547): `[e] Edit values` on 07 as a summary,
 Ready, the Default path and 16 opens the form on the plan's values; Continue prepares again, Esc

@@ -5594,10 +5594,10 @@ updated. Promotion: such a pair is reported and one receipt can be dropped witho
 
 ## B-291 — A value left empty at install cannot be set afterwards
 
-Status: **open**, noncritical, narrowed (D-545, narrowed by D-546, 2026-12-10). Listing is done:
-`consume inputs list` shows every declared input of an installation, also one that stored nothing.
-Left: no value is written for an input left empty, so `consume inputs set` and the TUI's edit
-refuse it. Promotion: a user who wants to name `send-chats` after installing m365-mcp.
+Status: **done** (D-550, 2026-12-11). Every declared config input can be set after install by
+`consume inputs set` and the TUI's 22/22a, also one left empty; the launcher passes every declared
+input; a launcher that predates the input is rewritten in the reviewed edit. The one remainder,
+an installation with no configuration file at all, is B-298.
 
 ## B-292 — The install review's `inputs` merge artifacts that share an input id
 
@@ -5641,3 +5641,10 @@ non-zero, every test that performs a real install (`update_retained_inputs_e2e_t
 configuration file is written. `tests/config_values_tui_test.py` asserts the held reviewed
 install's sources for this reason instead of the file. Promotion: a gate that runs these where
 `ensurepip` is unavailable.
+
+## B-298 — An installation made without a configuration file cannot gain one by an edit
+
+Status: **open**, noncritical (D-550, found 2026-12-11). 0.34 wrote no configuration file, and the
+registration named no harness, when an artifact declared only optional config inputs and none was
+stored. `consume inputs set` finds no file for it, and refuses; an update writes the file. Promotion:
+a user who installed such an artifact on 0.34 and wants to set a value without updating.

@@ -263,7 +263,10 @@ class InputsListTest(unittest.TestCase):
     def test_an_installation_that_stored_nothing_lists_every_declared_input(self) -> None:
         with _environment(authored=AUTHORED_DEFAULTED) as env:
             _install_storing_nothing(env)
-            self.assertFalse((env.project / ".claude/aart-cli/mcp/company/github/config").exists())
+            # D-550: the file exists, holding nothing, so any input can be set later.
+            self.assertTrue(
+                (env.project / ".claude/aart-cli/mcp/company/github/config/claude.conf").exists()
+            )
 
             code, text = _inputs(env, "list", as_json=False)
             self.assertEqual(code, 0, text)
@@ -278,20 +281,18 @@ class InputsListTest(unittest.TestCase):
             values = {item["input"]: item for item in installation["configuration"]}
             self.assertEqual(values["tenant"]["value"], "organizations")
             self.assertTrue(values["tenant"]["is_default"])
-            self.assertIsNone(values["tenant"]["command"])
+            self.assertIn("tenant=VALUE", values["tenant"]["command"])
             self.assertIsNone(values["note"]["value"])
             self.assertFalse(values["note"]["is_default"])
 
-    def test_set_says_the_installation_holds_no_value_rather_than_that_it_is_not_there(
-        self,
-    ) -> None:
+    def test_an_input_that_stored_nothing_can_be_set(self) -> None:
         with _environment(authored=AUTHORED_DEFAULTED) as env:
             _install_storing_nothing(env)
 
             code, out = _inputs(env, "set", NAME, "tenant=contoso.com", "--yes")
 
-            self.assertNotEqual(code, 0, out)
-            self.assertIn("holds no value for tenant", out)
+            self.assertEqual(code, 0, out)
+            self.assertEqual(json.loads(out)["from"], None)
 
 
 TOOLS_VIEW = _view("tools", default="teams-read", validation=CHOICES)
@@ -935,6 +936,68 @@ class OptionalEmptyTest(unittest.TestCase):
         state = _reviewed(ConsumerScreen.REQUIRED_INPUTS, (), draft=SHELL_DRAFT)
         terminal, _ = _run(state, ord("e"))
         self.assertNotIn("Problem", terminal.frames[0][0] + "\n".join(terminal.frames[1]))
+
+
+class SetLaterInTheTuiTest(unittest.TestCase):
+    """B-291 (D-550): screens 22/22a list an empty input like `inputs list` and edit it."""
+
+    def test_the_empty_input_is_listed_marked_and_set(self) -> None:
+        from aart_cli.application.credentials_and_variables import configuration_identifiers
+        from aart_cli.tui_consumer import (
+            configuration_review_status,
+            render_artifact_user_inputs,
+        )
+
+        chats = "19:abc@thread.v2"
+        with _environment(authored=AUTHORED_DEFAULTED) as env:
+            with mock.patch.dict(os.environ, env.xdg, clear=False):
+                _install(env)
+            handler = _actions(env)
+            screens = handler.source().screens
+            [key] = screens.user_input_artifacts()
+            files = screens.configurations_for(key)
+            self.assertIn("send-chats", configuration_identifiers(files))
+            self.assertIn("note", configuration_identifiers(files))
+
+            drawn = "\n".join(
+                render_artifact_user_inputs(key, files, (), "", PresentationProfile.LESS_INFO)
+            )
+            self.assertIn("send-chats", drawn)
+            self.assertIn("(empty: no chat)", drawn)
+            self.assertIn("(default)", drawn)
+
+            prepared = handler.handle(
+                ConsumerUiCommand(
+                    ConsumerUiCommandKind.PREPARE_ACTION,
+                    action=ConsumerActionKind.CONFIGURE,
+                    focus=key,
+                    config_answers=(("send-chats", chats),),
+                    targets=("claude",),
+                )
+            )
+            self.assertTrue(prepared.event.review_digest, prepared.source.screens.notice)
+            assert prepared.source.screens.lifecycle is not None
+            review = "\n".join(
+                configuration_review_status(
+                    prepared.source.screens.lifecycle,
+                    "send-chats",
+                    screens.held_configuration(key, "send-chats"),
+                    chats,
+                    PresentationProfile.LESS_INFO,
+                )
+            )
+            self.assertIn(f"claude: (empty) → {chats}", review)
+
+            done = handler.handle(
+                ConsumerUiCommand(
+                    ConsumerUiCommandKind.EXECUTE_ACTION,
+                    action=ConsumerActionKind.CONFIGURE,
+                    review_digest=prepared.event.review_digest,
+                )
+            )
+            self.assertIs(done.event.kind, ConsumerUiEventKind.ACTION_RECORDED)
+            held = done.source.screens.held_configuration(key, "send-chats")
+            self.assertEqual(held, (("claude", chats),))
 
 
 if __name__ == "__main__":

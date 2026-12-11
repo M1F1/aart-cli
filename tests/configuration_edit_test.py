@@ -394,7 +394,7 @@ class ConfigurationStatusWordsTest(unittest.TestCase):
                 "",
                 "The chosen harnesses hold different values, so the field starts empty:",
                 "  claude: team-a",
-                "  tabnine: not set",
+                "  tabnine: (empty)",
                 "",
                 *self._KIND,
             ),
@@ -420,7 +420,7 @@ class ConfigurationStatusWordsTest(unittest.TestCase):
                     (
                         f"Change org for {plan.artifact}",
                         "  claude: team-a → new",
-                        "  tabnine: not set → new",
+                        "  tabnine: (empty) → new",
                         "",
                         said,
                     ),

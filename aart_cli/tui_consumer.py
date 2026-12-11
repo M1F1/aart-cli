@@ -517,7 +517,12 @@ def render_artifact_user_inputs(
         lines.append(f"{'>' if current_row == row else ' '} {identifier}")
         for file in configurations:
             value = next((value for name, value in file.values if name == identifier), None)
-            shown = "value unavailable" if value is None else value
+            mark = next((item for item in file.marks if item[0] == identifier), None)
+            if mark is not None and file.state not in {"missing", "unreadable"}:
+                # D-550: said as `consume inputs list` says it, an empty input too.
+                shown = config_value_text(value, mark[1], mark[2]) or "(empty)"
+            else:
+                shown = "value unavailable" if value is None else value
             lines.append(f"    {file.harness}: {shown} — {_human(file.state)}")
             if value is not None and is_skipped_value(value):
                 lines.append(f"      {PLACEHOLDER_WARNING}")
@@ -640,7 +645,7 @@ def configuration_value_status(
 
 
 def _held(value: str | None) -> str:
-    return "not set" if value is None else value
+    return "(empty)" if value is None else value
 
 
 def configuration_review_status(

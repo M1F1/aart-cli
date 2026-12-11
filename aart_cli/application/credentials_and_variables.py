@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from aart_cli.domain.inputs import SKIPPED_INPUT, ConfigInput
+from aart_cli.domain.inputs import SKIPPED_INPUT
 
 from .consumer_ui import ConsumerActionKind
 from .consumer_views import PLACEHOLDER_STATE, ConfigurationFileView, CredentialRecordView
@@ -153,21 +153,6 @@ def installation_inputs(
     return InstallationInputs(key, values, credentials, documentation)
 
 
-def unstored_inputs(
-    declared: tuple[ConfigInput, ...], configurations: tuple[ConfigurationFileView, ...]
-) -> tuple[ConfigInput, ...]:
-    """The declared inputs no configuration file holds: each runs its default, or is empty (§220).
-
-    None where a file is missing or unreadable: what it holds is not known, so nothing about it is
-    called a default or empty.
-    """
-
-    if any(file.state in {"missing", "unreadable"} for file in configurations):
-        return ()
-    held = set(configuration_identifiers(configurations))
-    return tuple(item for item in declared if item.id.value not in held)
-
-
 def credential_state(view: CredentialRecordView) -> str:
     """A credential's state in words, never its value; aart-cli never has the value."""
 
@@ -206,5 +191,4 @@ __all__ = [
     "installation_inputs",
     "installation_parts",
     "select_installations",
-    "unstored_inputs",
 ]

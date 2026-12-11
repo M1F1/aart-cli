@@ -13808,3 +13808,34 @@ nothing about sharing a sign-in with the first, so a person learned of it only w
   from "project"; `--repair` still reads `scope` as before, defaulting to project.
 - **Evidence.** `tests/environment_view_test.py`; `tests/doctor_command_e2e_test.py`
   (environment-wide and explicit-scope); `tests/installation_scope_isolation_test.py` unchanged.
+
+## D-550 — Every declared config input can be set later, and the launcher passes every one
+
+§172.4, §220, §97 (B-291; asked by Michał before the release, 2026-12-11). Amends D-545/D-546 where
+they said `set` and the TUI edit only a stored value.
+
+- **Defect.** An optional input left empty (`send-chats`, `send-prefix`) was not in the file, so
+  `consume inputs set` refused it, 22a did not list it, and the launcher had no line for it.
+- **Install.** An artifact declaring any `kind: config` input always has its configuration file and
+  names the harness in its registration, even with nothing stored. `generate_launcher` takes the
+  artifact's `declared` inputs and reads all of them; without `declared` it uses the bound inputs.
+- **One rule for empty.** A required input without a value stops the start (as before). An optional
+  input that is empty or absent is **not passed**: the environment variable stays unset and a CLI
+  argument is left out, so the server's own default applies. Optional arguments are put in front of
+  the forwarded arguments with `set --`.
+- **Set later.** `plan_configuration_edit` no longer needs the input in the file; the caller has
+  checked it is declared. Validation, options and normalization are those of install. An empty
+  value for an optional input removes its line (clearing); for a required one it is refused.
+  Reviews say `(empty) → value` (`_held`; `inputs set` prints `from: (empty)`, JSON `from` null).
+- **Launchers made before the fix.** The configuration edit owns the launcher: when the installed
+  launcher does not read the input, the launcher this aart-cli generates from the receipt and the
+  retained approved description (`regenerate_launcher`) replaces it in the same reviewed change.
+  `doctor --repair` could not do it (a repair offers no launcher content), so it is not what the
+  person is told. The JSON review gains `launcher_rewritten`. Not done: an installation with no
+  configuration file at all (0.34 wrote none when nothing was stored) cannot gain one by an edit;
+  it needs an update (B-298).
+- **TUI.** `ConfigurationFileView.marks` (default and `empty_means` per declared input), filled by
+  `with_declared_inputs` from the retained description, makes 22/22a list every declared input
+  with `inputs list`'s marks. `unstored_inputs` is gone: every declared input is listed alike.
+- **Evidence.** `tests/config_values_test.py` (`SetLaterTest`, `EditPlanTest`),
+  `tests/config_values_tui_test.py` (`SetLaterInTheTuiTest`).
