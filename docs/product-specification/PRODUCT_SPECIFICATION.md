@@ -11141,6 +11141,11 @@ holds.
 - **Ready says the values.** Every non-empty value that is not the declared default is listed as
   `<input> = <value>` (with the artifact too where several are asked about), in both detail levels.
 
+**Amended 2026-12-11 by D-555.** A value set later is not listed among the values that are not the
+default: `AART_NOT_SET` is never shown there, and the "set later" warning already names the input.
+The list's heading is a bullet, `- configuration values that are not the default`, with the values
+indented under it.
+
 ## 172.5 07a Scope
 
 There is one row for each artifact and harness pair. The scopes offered for a pair are the ones

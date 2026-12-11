@@ -22,6 +22,7 @@ from aart_cli.domain.inputs import (
     SKIPPED_INPUT,
     InputChoices,
     InputValidation,
+    is_skipped_value,
     validate_config_value,
 )
 from aart_cli.domain.publication import RegistryCommitOrigin, suggested_publication_branch
@@ -406,13 +407,13 @@ class InstallationConfigDraft:
     @property
     def non_default(self) -> tuple[tuple[str, str], ...]:
         """Each value that is not the default, named by its input, and by its artifact too where
-        the form holds more than one."""
+        the form holds more than one. One set later is not a value; Ready lists it as such."""
 
         several = len({item.owner for item in self.fields}) > 1
         return tuple(
             (f"{item.owner}: {item.id}" if several else item.id, item.value)
             for item in self.fields
-            if item.value and item.value != item.default
+            if item.value and item.value != item.default and not is_skipped_value(item.value)
         )
 
     @property

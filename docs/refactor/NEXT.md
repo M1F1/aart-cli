@@ -1,10 +1,10 @@
 # AART Refactor — Next Work
 
-## Where the work is (2026-12-11, D-554)
+## Where the work is (2026-12-11, D-554, D-555)
 
 **Typed and ticked values reach the install** (§172.4, D-554): no Enter is needed on a field,
 Continue names the field it waits for, Esc on the `[e]` form asks before dropping changes, and
-Ready lists values that are not the default. B-301 to B-303 open. Not pushed. Evidence:
+Ready lists values that are not the default (not the ones set later, D-555). B-301 to B-303 open. Not pushed. Evidence:
 `tests/config_form_answers_test.py`.
 
 ## Where the work was (2026-12-11, B-299)

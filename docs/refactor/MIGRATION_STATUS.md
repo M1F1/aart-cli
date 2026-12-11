@@ -4,6 +4,10 @@ This file is a chronological evidence log, newest first. Earlier VERIFIED states
 contract tested then. Current obligations are in `NEXT.md`, `plan.json` and
 `INVARIANT_TRACEABILITY.md`; earlier sharing/path allowances are superseded by §169/D-332–D-335.
 
+**2026-12-11, D-555: Ready never shows `AART_NOT_SET` as a configuration value.** A value set later
+is left out of the non-default list, whose heading is now a bullet. Evidence:
+`tests/ready_values_test.py`.
+
 **2026-12-11, D-554: what a person types or ticks at install is their answer.**
 Continue takes every value without a problem and names the one it cannot take; Esc on the `[e]` form
 asks keep, discard or stay; Ready lists values that are not the default. Evidence:

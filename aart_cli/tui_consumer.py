@@ -1030,7 +1030,7 @@ def _values_block(values: InstallationConfigDraft | None) -> tuple[str, ...]:
         return ()
     return (
         "",
-        "Configuration values that are not the default:",
+        list_item("Configuration values that are not the default", indent=""),
         "",
         *listed(f"{name} = {value}" for name, value in said),
         "",

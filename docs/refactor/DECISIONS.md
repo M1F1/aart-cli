@@ -13956,3 +13956,16 @@ changes, and Ready lists the values that are not the default.
 - **Evidence.** `tests/config_form_answers_test.py`, which drives the reported keys through the
   real adapter to the installed configuration file. Older tests that held "Enter is required" and
   "Esc leaves at once after an edit" were rewritten to these rules.
+
+## D-555 — Ready's list of non-default values leaves out the ones set later
+
+§172.3, §172.4 (amends D-554's Ready rule).
+
+**CHANGELOG:** none of its own; it corrects D-554 before it is released.
+
+- **Defect.** Ready listed `github-org = AART_NOT_SET` among the values that are not the default,
+  showing the internal placeholder as if it were a value.
+- **Rule.** `InstallationConfigDraft.non_default` skips a value `is_skipped_value` recognises. The
+  "set later" warning already lists the input. D-554's "so it is listed too" no longer holds.
+- **Layout.** The heading is a bullet with the values indented under it.
+- **Evidence.** `tests/ready_values_test.py`.
