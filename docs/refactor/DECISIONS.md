@@ -13839,6 +13839,7 @@ they said `set` and the TUI edit only a stored value.
   with `inputs list`'s marks. `unstored_inputs` is gone: every declared input is listed alike.
 - **Evidence.** `tests/config_values_test.py` (`SetLaterTest`, `EditPlanTest`),
   `tests/config_values_tui_test.py` (`SetLaterInTheTuiTest`).
+- **Amended by D-557** in what a review says: a default is no longer `(empty)`.
 
 ## D-551 — `consume inputs` names an installation by its root too
 
@@ -13995,3 +13996,26 @@ hook; it says the hook is left, and takes over or removes only one whose install
   Enabling beside a live one changes nothing, so one harness never records for two.
 - **Evidence.** `tests/usage_hooks_e2e_test.py`, `tests/cli_install_usage_hook_test.py`. Targeted
   mutation: dropping the refusal to overwrite turned seven of these tests red.
+
+## D-557 — A change review says what a value is, clearing nothing is not an error, and choices are named
+
+§220 (amends D-550; found testing m365-mcp).
+
+**CHANGELOG:** fix(inputs): a change review shows the default instead of `(empty)`, clearing a value
+that is already empty changes nothing without an error, `inputs list` names the allowed choices, and
+`upstream adopt` points a local checkout to scan and promote.
+
+- **From.** `config_review_from`: the default marked `(default)`, stored or not; else the value; else
+  `(empty)`. `consume inputs set` and screen 22d say the same. JSON `from` stays the stored value.
+- **To.** `config_review_to`: for empty, `empty_means`, else the default, else `(empty)`. The
+  author's words come first because the launcher passes nothing for an absent value (B-307).
+- **Already empty.** An optional input no file holds, set to empty, is answered before anything is
+  prepared: exit 0, no write, no review digest, with or without `--yes`; JSON `changed: false`,
+  `finalized: false`, `message`. A file that is missing or unreadable is not taken to hold nothing.
+- **Choices.** The `INPUT=VALUE (…)` hint is a line under the command, so the command line stays one
+  that can be copied.
+- **Adopt.** A refused `--url` that is a `file:` URL or has no colon is taken for a local checkout
+  and gets one more remediation line (`is_local_location`). Adoption itself still takes only HTTPS
+  and SSH.
+- **Evidence.** `tests/config_values_fixes_test.py`. It stands in for `venv` and pip, so it also
+  runs where `ensurepip` fails (B-297).

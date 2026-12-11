@@ -5704,3 +5704,19 @@ Promotion: a report of a hook that stays dead.
 Status: **open**, noncritical (found 2026-12-11 by reading the code, D-556). Disabling refuses to
 delete an `aart-cli-usage.js` without aart-cli's mark, but enabling overwrites it, as before D-556.
 Promotion: a report of a lost file.
+
+## B-306 — The TUI cannot clear an optional value
+
+Status: **open**, noncritical (found 2026-12-11 by reading the code, D-557). 22c's draft field is
+built as required whatever the input declares, so Continue refuses an empty value that
+`consume inputs set INPUT=` accepts, although D-550 gives 22/22a the same rules. Promotion: a report,
+or the next change to 22b-22d.
+
+## B-307 — An unstored value is said to be the default, but the launcher passes nothing
+
+Status: **open**, noncritical (found 2026-12-11 by reading the code, D-557). §220 says an input
+holding nothing runs its default, and `inputs list` marks it `(default)`. The launcher leaves an
+absent optional value unset (D-550), so the server's own default applies, which need not be the
+manifest's. For an input declaring both, such as `tools`, the review of clearing says `empty_means`
+while the list then says `teams-read (default)`. Promotion: a server whose default differs from its
+manifest's.

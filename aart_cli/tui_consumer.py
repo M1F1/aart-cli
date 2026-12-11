@@ -174,7 +174,13 @@ from aart_cli.application.usage_recording import (
 )
 from aart_cli.authoring.check import AuthorCheckReport
 from aart_cli.domain.artifact_usage import USAGE_HARNESSES
-from aart_cli.domain.inputs import SKIPPED_INPUT, config_value_text, is_skipped_value
+from aart_cli.domain.inputs import (
+    SKIPPED_INPUT,
+    config_review_from,
+    config_review_to,
+    config_value_text,
+    is_skipped_value,
+)
 from aart_cli.domain.installation_owner import describe_installation
 from aart_cli.domain.registry import RegistryContentMode
 from aart_cli.domain.result import Err, Ok, Result
@@ -663,6 +669,9 @@ def configuration_review_status(
     held: tuple[tuple[str, str | None], ...],
     value: str,
     profile: PresentationProfile,
+    *,
+    default: str | None = None,
+    empty_means: str | None = None,
 ) -> tuple[str, ...]:
     """Screen 22d: the one value, and what each harness in the plan holds before and after.
 
@@ -681,7 +690,11 @@ def configuration_review_status(
     return separate(
         (
             f"Change {input_id} for {view.artifact}",
-            *(f"  {harness}: {_held(before.get(harness))} → {value}" for harness in harnesses),
+            *(
+                f"  {harness}: {config_review_from(before.get(harness), default)} → "
+                f"{config_review_to(value, default, empty_means)}"
+                for harness in harnesses
+            ),
         ),
         (f"Risks: {risks}.",),
         (
@@ -2869,12 +2882,23 @@ def _review_facts(state: ConsumerUiState, screens: "ConsumerScreens") -> tuple[s
         answers = dict(state.configuration_draft.answers)
         if state.configuration_input not in answers:
             return render_lifecycle_plan(screens.lifecycle, state.session.profile)
+        default, empty_means = next(
+            (
+                mark[1:]
+                for file in screens.configurations_for(state.user_inputs_artifact)
+                for mark in file.marks
+                if mark[0] == state.configuration_input
+            ),
+            (None, None),
+        )
         return configuration_review_status(
             screens.lifecycle,
             state.configuration_input,
             screens.held_configuration(state.user_inputs_artifact, state.configuration_input),
             answers[state.configuration_input],
             state.session.profile,
+            default=default,
+            empty_means=empty_means,
         )
     if screen is ConsumerScreen.REGISTRY_SYNC:
         connected = next(

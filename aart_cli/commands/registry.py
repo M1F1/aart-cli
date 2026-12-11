@@ -6,6 +6,7 @@ import json
 import os
 import re
 import subprocess
+from dataclasses import replace
 from typing import cast, get_args
 
 from aart_cli import command_outcome as _common
@@ -24,7 +25,7 @@ from aart_cli.application.registry_collections import (
     plan_collection_definition,
 )
 from aart_cli.application.registry_versions import ApprovedRegistryVersions
-from aart_cli.configuration.model import ConfiguredSource, SourceKind
+from aart_cli.configuration.model import ConfiguredSource, SourceKind, is_local_location
 from aart_cli.curation.model import (
     DEFAULT_MAXIMUM_AART,
     DEFAULT_MINIMUM_AART,
@@ -1192,6 +1193,14 @@ _NAME_THE_ADOPTED = (
 )
 
 
+_LOCAL_CHECKOUT_WAY = (
+    "for a local checkout: `aart-cli maintain upstream scan --source REGISTRY --checkout DIR "
+    "--source-alias ALIAS --source-url URL --target-registry ALIAS`, then "
+    "`aart-cli maintain candidate promote` with the same flags and `--candidate SHA256` "
+    "(add `--yes` to write)"
+)
+
+
 def _scanned_artifact_data(item: ScannedArtifact) -> dict[str, object]:
     return {
         "coordinate": item.coordinate,
@@ -1269,6 +1278,13 @@ def _run_adopt(request: Request) -> int:
         )
     scanned = scan_repository(url=request.native_url, ref=request.ref, registry_root=_root(request))
     if isinstance(scanned, Err):
+        if is_local_location(request.native_url):
+            scanned = Err(
+                tuple(
+                    replace(item, remediation=(*item.remediation, _LOCAL_CHECKOUT_WAY))
+                    for item in scanned.diagnostics
+                )
+            )
         return _emit_error(request, "adopt", scanned)
     selected = tuple(request.names)
     if not selected:

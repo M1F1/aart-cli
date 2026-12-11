@@ -13448,6 +13448,17 @@ in §172.4 (D-546); editing them after the review is not specified yet.
 - **A registration is its command and its arguments** (D-553). A harness entry that names the
   right launcher and other arguments, the harness argument included, is drift: install, update and
   repair rewrite it.
+- **A change review says both sides in words** (D-557, amends the `(empty) → <value>` rule above).
+  In `consume inputs set` and on screen 22d, a current value that is the default, stored or not, is
+  `<default> (default)`. Clearing says what empty means: `(empty: <empty_means>)`, else
+  `<default> (default)`, else `(empty)`. Setting an optional input that holds nothing to empty is
+  not an error: the command says it is already empty and what that means, writes nothing and exits
+  0 (JSON `changed: false`).
+- **The listing names the options** (D-557). Beside the `set` command of an input with `choices`,
+  `consume inputs list` says `INPUT=VALUE (one of: …)`, or `(one or more of: …, comma separated)`,
+  on a line of its own.
+- **A local checkout is not adopted** (D-557). When `maintain upstream adopt` refuses a path or a
+  `file:` URL, it also names `maintain upstream scan` and `maintain candidate promote --checkout`.
 
 **INV-346 — A value outside the declared options is never stored.** For an input that declares
 `choices`, every value aart-cli writes to a configuration file is made of those options, in the
