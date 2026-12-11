@@ -237,11 +237,10 @@ def installation_inputs(
     return InstallationInputs(key, values, credentials, documentation)
 
 
-def reinstall_commands(key: str) -> tuple[str, str]:
-    """The uninstall and install that give an installation its configuration file again (B-298).
+def reinstall_command(key: str) -> str:
+    """The install over itself that gives an installation its configuration file (B-298).
 
-    Both are needed: an update, or an install over what is there, writes the file but leaves the
-    harness entry without the harness argument, and the new launcher then refuses to start.
+    Nothing is uninstalled first: that would delete the installation's credentials (§208).
     """
 
     coordinate, label, scope, root = installation_parts(key)
@@ -252,11 +251,9 @@ def reinstall_commands(key: str) -> tuple[str, str]:
         words += ["--scope", scope]
     if scope == "project" and root:
         words += ["--project", root]
-    uninstall, install = (
-        " ".join(shlex.quote(word) for word in ("aart-cli", "consume", action, *words, "--yes"))
-        for action in ("uninstall", "install")
+    return " ".join(
+        shlex.quote(word) for word in ("aart-cli", "consume", "install", *words, "--yes")
     )
-    return uninstall, install
 
 
 def credential_state(view: CredentialRecordView) -> str:
@@ -296,6 +293,6 @@ __all__ = [
     "credential_state",
     "installation_inputs",
     "installation_parts",
-    "reinstall_commands",
+    "reinstall_command",
     "select_installations",
 ]

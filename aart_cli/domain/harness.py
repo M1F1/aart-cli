@@ -57,6 +57,7 @@ __all__ = [
     "memory_target",
     "plugin_target",
     "registration_entry",
+    "registered_arguments",
     "registered_command",
     "registration_from_data",
     "registration_to_data",
@@ -970,9 +971,8 @@ def registered_command(target: McpTarget, entry: object) -> str | None:
     starts, and the installation still never converges, so status shows drift that repair rewrites
     identically forever.
 
-    Only the launcher comes back. What the two shapes disagree about is where the arguments live,
-    and every caller is asking the one question both shapes answer the same way: which program does
-    this harness start.
+    Only the launcher comes back: which program does this harness start. What it is started with
+    is `registered_arguments`.
     """
 
     if not isinstance(entry, dict):
@@ -984,6 +984,27 @@ def registered_command(target: McpTarget, entry: object) -> str | None:
         first = command[0]
         return first if isinstance(first, str) else None
     return command if isinstance(command, str) else None
+
+
+def registered_arguments(target: McpTarget, entry: object) -> tuple[str, ...] | None:
+    """What one harness's stored entry starts its launcher with, or None when that is unreadable.
+
+    The other half of `registered_command`: a launcher that is started with its harness (§219) does
+    not start from an entry naming the right program and nothing else (B-299).
+    """
+
+    if not isinstance(entry, dict):
+        return None
+    if target.entry_shape is McpEntryShape.TYPED_COMMAND_VECTOR:
+        command = entry.get("command")
+        if not isinstance(command, list) or not command:
+            return None
+        arguments = command[1:]
+    else:
+        arguments = entry.get("args", [])
+    if not isinstance(arguments, list) or any(not isinstance(item, str) for item in arguments):
+        return None
+    return tuple(arguments)
 
 
 def registration_from_data(data: object) -> McpRegistration:

@@ -38,6 +38,7 @@ from aart_cli.domain.harness import (
     McpRegistration,
     McpTarget,
     Scope,
+    registered_arguments,
     registered_command,
     registration_entry,
     settings_syntax,
@@ -88,6 +89,8 @@ class HarnessRegistryPort(Protocol):
     def registered(self, target: McpTarget) -> Result[tuple[str, ...]]: ...
 
     def observed_command(self, registration: McpRegistration) -> str | None: ...
+
+    def observed_arguments(self, registration: McpRegistration) -> tuple[str, ...] | None: ...
 
 
 def _error(code: DiagnosticCode, message: str, *remediation: str) -> Err:
@@ -206,6 +209,13 @@ class CodexServerEditor:
             return None
         entry = servers.value.get(registration.server)
         return None if entry is None else _codex_transport(entry)[0]
+
+    def observed_arguments(self, registration: McpRegistration) -> tuple[str, ...] | None:
+        servers = self._servers()
+        if isinstance(servers, Err):
+            return None
+        entry = servers.value.get(registration.server)
+        return None if entry is None else tuple(_codex_transport(entry)[1])
 
 
 def _codex_transport(entry: dict) -> tuple[str | None, list[str]]:
@@ -513,6 +523,21 @@ class LocalHarnessRegistry:
             return None if elsewhere is None else f"{registration.command} (only in {elsewhere})"
         return command if elsewhere is None else f"{command} (also in {elsewhere})"
 
+    def observed_arguments(self, registration: McpRegistration) -> tuple[str, ...] | None:
+        """What this harness's own file starts the server with; None where it cannot be read."""
+
+        target = registration.target
+        delegate = self._delegate(target)
+        if delegate is not None:
+            return delegate.observed_arguments(registration)
+        loaded = self._load(self.path_for(target), target)
+        if isinstance(loaded, Err):
+            return None
+        servers = self._servers(loaded.value[0], target)
+        if isinstance(servers, Err):
+            return None
+        return registered_arguments(target, servers.value.get(registration.server))
+
 
 class ScopedHarnessRegistry:
     """Registrations under each scope's own root, chosen by the scope every target names.
@@ -566,3 +591,7 @@ class ScopedHarnessRegistry:
     def observed_command(self, registration: McpRegistration) -> str | None:
         registry = self._for(registration.target)
         return None if registry is None else registry.observed_command(registration)
+
+    def observed_arguments(self, registration: McpRegistration) -> tuple[str, ...] | None:
+        registry = self._for(registration.target)
+        return None if registry is None else registry.observed_arguments(registration)

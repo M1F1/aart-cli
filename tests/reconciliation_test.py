@@ -538,6 +538,20 @@ class InstalledStateBridgeTest(unittest.TestCase):
             drift, (Drift(ComponentId(Component.HARNESS, "tabnine"), DriftKind.DIVERGENT, True),)
         )
 
+    def test_a_harness_starting_the_launcher_with_other_arguments_is_divergent(self):
+        """B-299: the launcher's harness argument is part of what the harness is to start."""
+
+        for arguments in (("tabnine",), None):
+            with self.subTest(arguments=arguments):
+                current = self.observed(registered_arguments=(("tabnine", "github", arguments),))
+
+                self.assertEqual(
+                    compare_states(self.desired(), current),
+                    (Drift(ComponentId(Component.HARNESS, "tabnine"), DriftKind.DIVERGENT, True),),
+                )
+        same = self.observed(registered_arguments=(("tabnine", "github", ()),))
+        self.assertEqual(compare_states(self.desired(), same), ())
+
     def test_a_partial_desired_state_does_not_make_a_good_environment_unexpected(self):
         """The regression this pairing exists for: describing less must not invent drift."""
 

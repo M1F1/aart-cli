@@ -624,14 +624,24 @@ _OPTIONAL = {
     ],
 }
 
-AUTHORED_OPTIONAL = (("github/aart-cli.json", json.dumps(_OPTIONAL)), *AUTHORED_M365[1:])
+#: As m365-mcp: an `account` makes the launcher forwarding (§219), so 0.34 named the harness.
+_ACCOUNT = {
+    "summary": "Signs in to the server's service",
+    "commands": {"status": ["status"], "login": ["login"], "logout": ["logout"]},
+}
+AUTHORED_OPTIONAL = (
+    ("github/aart-cli.json", json.dumps({**_OPTIONAL, "account": _ACCOUNT})),
+    *AUTHORED_M365[1:],
+)
+#: The same without an account: 0.34 gave neither the launcher nor the registration a harness.
+AUTHORED_OPTIONAL_PLAIN = (("github/aart-cli.json", json.dumps(_OPTIONAL)), *AUTHORED_M365[1:])
 
 
-def _as_034(env, *scope: str) -> None:
+def _as_034(env, *scope: str, forwards: bool = True) -> None:
     """Install, then leave the installation as 0.34 left one with nothing stored (B-298).
 
-    No configuration file, none recorded, no harness named in the registration, and the launcher
-    reads no input.
+    No configuration file, none recorded, and the launcher reads no input. The registration names
+    the harness when the artifact forwards arguments, and nothing otherwise.
     """
 
     from aart_cli.application import artifact_installation
@@ -651,14 +661,21 @@ def _as_034(env, *scope: str) -> None:
     document = json.loads(receipt.read_text(encoding="utf-8"))
     document["receipt"]["configuration_files"] = []
     [registration] = document["receipt"]["registrations"]
-    registration["arguments"] = []
+    if not forwards:
+        registration["arguments"] = []
+        settings = base / registration["settings_file"]
+        entries = json.loads(settings.read_text(encoding="utf-8"))
+        del entries["mcpServers"][registration["server"]]["args"]
+        settings.write_text(json.dumps(entries, indent=2) + "\n", encoding="utf-8")
     receipt.write_text(
         json.dumps(document, sort_keys=True, separators=(",", ":")) + "\n", encoding="utf-8"
     )
-    settings = base / registration["settings_file"]
-    entries = json.loads(settings.read_text(encoding="utf-8"))
-    entries["mcpServers"][registration["server"]]["args"] = []
-    settings.write_text(json.dumps(entries, indent=2) + "\n", encoding="utf-8")
+
+
+def _registered_arguments(env) -> list[str]:
+    settings = json.loads((env.project / ".mcp.json").read_text(encoding="utf-8"))
+    [entry] = settings["mcpServers"].values()
+    return entry.get("args", [])
 
 
 def _run_command(env, command: str) -> None:
@@ -671,17 +688,16 @@ def _run_command(env, command: str) -> None:
 def _started_as_registered(env, workdir: str) -> dict[str, str]:
     """Start the server's launcher with the arguments the harness entry gives it."""
 
-    settings = json.loads((env.project / ".mcp.json").read_text(encoding="utf-8"))
-    [entry] = settings["mcpServers"].values()
-    return _launched(env, workdir, arguments=tuple(entry["args"]))
+    return _launched(env, workdir, arguments=tuple(_registered_arguments(env)))
 
 
 class NoConfigurationFileTest(unittest.TestCase):
     """B-298 (D-552): say that there is no configuration file, and what to run."""
 
-    def test_set_says_why_and_its_commands_make_set_work(self) -> None:
+    def test_set_says_why_and_its_command_makes_set_work(self) -> None:
         with _environment(authored=AUTHORED_OPTIONAL) as env, tempfile.TemporaryDirectory() as work:
             _as_034(env)
+            self.assertEqual(_registered_arguments(env), ["claude"])
             words = ("set", NAME, f"send-chats={CHATS}")
 
             code, out = _inputs(env, *words, "--yes")
@@ -694,29 +710,65 @@ class NoConfigurationFileTest(unittest.TestCase):
                 "configuration file (by aart-cli 0.34 or older, with every value left empty), "
                 "so `send-chats` cannot be set in place",
             )
-            explanation, uninstall, install = diagnostic["remediation"]
-            self.assertIn("does not start", explanation)
-            self.assertTrue(uninstall.startswith("aart-cli consume uninstall "), uninstall)
+            explanation, install = diagnostic["remediation"]
+            self.assertIn("install it again over itself", explanation)
+            self.assertNotIn("uninstall", out)
+            self.assertNotIn("does not start", out)
             self.assertTrue(install.startswith("aart-cli consume install "), install)
             code, text = _inputs(env, *words, as_json=False)
-            self.assertIn(f"  {uninstall}\n  {install}\n", text)
+            self.assertIn(f"  {install}\n", text)
 
-            _run_command(env, uninstall)
             _run_command(env, install)
             code, out = _inputs(env, *words, "--yes")
             self.assertEqual(code, 0, out)
             self.assertEqual(_started_as_registered(env, work)["SEND_CHATS"], CHATS)
 
-    def test_a_user_installation_gets_commands_for_the_user_scope(self) -> None:
+    def test_an_install_over_gives_a_registration_without_a_harness_one(self) -> None:
+        """B-299: the new launcher requires the harness, so the entry must name it."""
+
+        with (
+            _environment(authored=AUTHORED_OPTIONAL_PLAIN) as env,
+            tempfile.TemporaryDirectory() as work,
+        ):
+            _as_034(env, forwards=False)
+            self.assertEqual(_registered_arguments(env), [])
+            words = ("set", NAME, f"send-chats={CHATS}")
+            code, out = _inputs(env, *words, "--yes")
+            install = json.loads(out)["diagnostics"][0]["remediation"][-1]
+
+            _run_command(env, install)
+
+            self.assertEqual(_registered_arguments(env), ["claude"])
+            code, out = _inputs(env, *words, "--yes")
+            self.assertEqual(code, 0, out)
+            self.assertEqual(_started_as_registered(env, work)["SEND_CHATS"], CHATS)
+
+    def test_an_update_gives_a_registration_without_a_harness_one(self) -> None:
+        for authored, forwards in ((AUTHORED_OPTIONAL, True), (AUTHORED_OPTIONAL_PLAIN, False)):
+            with (
+                self.subTest(forwards=forwards),
+                _environment(authored=authored) as env,
+                tempfile.TemporaryDirectory() as work,
+            ):
+                _as_034(env, forwards=forwards)
+
+                code, payload = env.run("consume", "update", NAME, "--profile", "claude", "--yes")
+
+                self.assertEqual(code, 0, payload)
+                self.assertEqual(_registered_arguments(env), ["claude"])
+                code, out = _inputs(env, "set", NAME, f"send-chats={CHATS}", "--yes")
+                self.assertEqual(code, 0, out)
+                self.assertEqual(_started_as_registered(env, work)["SEND_CHATS"], CHATS)
+
+    def test_a_user_installation_gets_a_command_for_the_user_scope(self) -> None:
         with _environment(authored=AUTHORED_OPTIONAL) as env:
             _as_034(env, "--scope", "user")
 
             code, out = _inputs(env, "set", NAME, f"send-chats={CHATS}")
 
-            _, uninstall, install = json.loads(out)["diagnostics"][0]["remediation"]
-            self.assertIn("--scope user", uninstall)
+            _, install = json.loads(out)["diagnostics"][0]["remediation"]
+            self.assertIn("--scope user", install)
             self.assertNotIn("--project", install)
-            _run_command(env, uninstall)
             _run_command(env, install)
             code, out = _inputs(env, "set", NAME, f"send-chats={CHATS}", "--yes")
             self.assertEqual(code, 0, out)
@@ -741,14 +793,14 @@ class NoConfigurationFileTest(unittest.TestCase):
             self.assertIn("  send-chats = (empty: no chat)\n", text)
             self.assertIn("  note = (empty)\n", text)
             self.assertNotIn("set it:", text)
+            self.assertNotIn("uninstall", text)
             [line] = [item for item in text.splitlines() if "cannot be set in place" in item]
-            uninstall, install = line.partition(": run ")[2].split(" && ")
-            self.assertTrue(uninstall.startswith("aart-cli consume uninstall "), line)
+            install = line.partition(": run ")[2]
             self.assertTrue(install.startswith("aart-cli consume install "), line)
 
             code, out = _inputs(env, "list")
             [installation] = json.loads(out)["installations"]
-            self.assertEqual(installation["reinstall"], [uninstall, install])
+            self.assertEqual(installation["reinstall"], install)
             values = _by_input(installation["configuration"])
             self.assertEqual(values["tenant"]["value"], "organizations")
             self.assertTrue(values["tenant"]["is_default"])
@@ -756,18 +808,29 @@ class NoConfigurationFileTest(unittest.TestCase):
             self.assertIsNone(values["send-chats"]["command"])
             self.assertIsNone(values["send-chats"]["path"])
 
-    def test_an_update_alone_does_not_give_a_server_that_starts(self) -> None:
-        """Why the command named is not an update: the harness entry stays without arguments."""
 
-        with _environment(authored=AUTHORED_OPTIONAL) as env, tempfile.TemporaryDirectory() as work:
-            _as_034(env)
+class RegistrationArgumentsHealTest(unittest.TestCase):
+    """B-299: releases compared only the command, so a first config input left the entry as is."""
+
+    def test_an_update_that_adds_the_first_config_input_names_the_harness(self) -> None:
+        without = {**MANIFEST, "inputs": []}
+        authored = (("github/aart-cli.json", json.dumps(without)), *AUTHORED_M365[1:])
+        newer = {
+            **MANIFEST,
+            "artifact": {**MANIFEST["artifact"], "x-fixture-version": "1.6.0"},
+            "inputs": [_setting("tenant", "TENANT", default="organizations")],
+        }
+        with _environment(authored=authored) as env, tempfile.TemporaryDirectory() as work:
+            code, payload = env.run(*INSTALL, "--yes")
+            self.assertEqual(code, 0, payload)
+            self.assertEqual(_registered_arguments(env), [])
+            env.publish((("github/aart-cli.json", json.dumps(newer)), *AUTHORED_M365[1:]))
 
             code, payload = env.run("consume", "update", NAME, "--profile", "claude", "--yes")
 
             self.assertEqual(code, 0, payload)
-            with self.assertRaises(subprocess.CalledProcessError) as raised:
-                _started_as_registered(env, work)
-            self.assertIn("without the harness", raised.exception.stderr)
+            self.assertEqual(_registered_arguments(env), ["claude"])
+            self.assertEqual(_started_as_registered(env, work)["TENANT"], "organizations")
 
 
 class ReinstallRuleTest(unittest.TestCase):
@@ -775,14 +838,11 @@ class ReinstallRuleTest(unittest.TestCase):
 
     KEY = "c/mcp/m@1.0.1#opencode+work#project#/p/my project"
 
-    def test_the_commands_name_exactly_that_installation(self) -> None:
-        from aart_cli.application.credentials_and_variables import reinstall_commands
-
-        uninstall, install = reinstall_commands(self.KEY)
+    def test_the_command_names_exactly_that_installation(self) -> None:
+        from aart_cli.application.credentials_and_variables import reinstall_command
 
         flags = "c/mcp/m --profile opencode --scope project --project '/p/my project' --yes"
-        self.assertEqual(uninstall, f"aart-cli consume uninstall {flags}")
-        self.assertEqual(install, f"aart-cli consume install {flags}")
+        self.assertEqual(reinstall_command(self.KEY), f"aart-cli consume install {flags}")
 
     def test_declared_inputs_without_a_file_hold_nothing(self) -> None:
         from aart_cli.application.credentials_and_variables import installation_inputs
@@ -795,20 +855,6 @@ class ReinstallRuleTest(unittest.TestCase):
             [("chats", None, "no-file"), ("note", None, "no-file")],
         )
         self.assertFalse(installation_inputs(self.KEY, (), ()).unfiled)
-
-    def test_the_refusal_warns_when_uninstalling_deletes_credentials(self) -> None:
-        from aart_cli.application.credentials_and_variables import InstallationInputs
-        from aart_cli.cli_inputs import _without_file
-
-        for credentials, warned in (((), False), ((mock.sentinel.credential,), True)):
-            with self.subTest(warned=warned):
-                inputs = InstallationInputs(self.KEY, (), credentials, unfiled=True)
-
-                explanation = _without_file(inputs, "note").remediation[0]
-
-                self.assertEqual(
-                    "deletes this installation's stored credentials" in explanation, warned
-                )
 
 
 class RootRuleTest(unittest.TestCase):

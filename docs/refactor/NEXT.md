@@ -1,11 +1,11 @@
 # AART Refactor — Next Work
 
-## Where the work is (2026-12-11, B-298 message)
+## Where the work is (2026-12-11, B-299)
 
-**B-298 narrowed** (D-552): `consume inputs set` and `list` say that an installation has no
-configuration file and name uninstall then install. **B-299 should be fixed before the next
-release:** updating such an installation leaves a server that does not start. Not pushed.
-Evidence: `tests/config_values_test.py`.
+**B-299 done** (D-553): a harness entry's arguments are compared as well as its command, so install
+over and update rewrite a stale one. D-552 amended: `consume inputs set` and `list` name an install
+over the installation, not uninstall. B-298 (narrowed) and B-300 open. Not pushed. Evidence:
+`tests/config_values_test.py`.
 
 ## Where the work was (2026-12-11, B-291 fix before the release)
 

@@ -13874,20 +13874,51 @@ they said `set` and the TUI edit only a stored value.
   `/private/var/...` are one project. Evidence:
   `RootRuleTest.test_this_environment_keeps_what_names_no_owner_and_follows_the_edge_spelling`.
 
-## D-552 — An installation without a configuration file says so, and names uninstall then install
+## D-552 — An installation without a configuration file says so, and names an install over it
 
 §220, §172.4 (B-298 narrowed; amends D-550's "it needs an update").
+
+**Amended 2026-12-11.** First written as "names uninstall then install". Its premise, that 0.34
+registered such an installation without the harness argument, was wrong for the artifact it was
+found with. The test fixture had removed the argument by hand, an instruction of the maintainer's
+that was mistaken. Checked by hand with the released 0.34.0 wheel and m365-mcp: the registration
+carries the argument, an install over it writes `config/`, keeps the registrations, and `set` then
+works. So the way out is the install over, and nobody is told to uninstall, which deletes the
+installation's credentials (§208) for nothing. 0.34 left the argument out only for an artifact that
+forwards no arguments (§219; m365-mcp does, having an `account`); D-553 heals those.
 
 - **Defect.** For an installation 0.34 made with nothing stored, `consume inputs set` said the
   artifact has no such input, and `list` printed only the header.
 - **Rule.** The pure `installation_inputs` takes the declared config inputs: declared and no
   configuration file is `unfiled`, each input holding nothing. `set` refuses a declared input with
   that reason; an undeclared one keeps the old message. `list` shows the inputs with their marks,
-  one line with the way out, and in JSON `reinstall` (two commands), with `command` and `path` null.
-- **The way out** (`reinstall_commands`): `consume uninstall`, then `consume install`, with that
-  installation's harness, scope and project. An update or an install over it writes the file and a
-  launcher that needs the harness argument, but leaves the harness entry without it (B-299), so the
-  server would not start. Uninstall deletes the installation's credentials (§208), which is said
-  when it has any.
+  one line with the way out, and in JSON `reinstall` (the command), with `command` and `path` null.
+- **The way out** (`reinstall_command`): `consume install` over it, with that installation's
+  harness, scope and project. An update to a newer version, when there is one, works as well.
 - **TUI.** Not changed (B-298).
 - **Evidence.** `tests/config_values_test.py` (`NoConfigurationFileTest`, `ReinstallRuleTest`).
+
+## D-553 — A registration is its command and its arguments
+
+§219, §220 (B-299; amends D-552).
+
+- **Defect.** Observation compared a harness entry's command only. The launcher's path does not
+  change when the launcher starts to need its harness argument, so an install over or an update
+  rewrote the launcher and kept the argument-free entry. The command succeeded and the server then
+  exited 76.
+- **Which releases.** Checked by `git grep` over the tags v0.1.0 to v0.34.0: every release writes
+  the argument under the same condition as the launcher's check (a stored config value; from 0.34.0
+  also a forwarding launcher), so no release wrote the mismatch at install. v0.14.0 and v0.34.0
+  compare the command only, so an update there to a version that adds an artifact's first config
+  value would keep the old entry (read from the code, not run on a release). With D-550 the same
+  happens on this build to a 0.34 installation of a non-forwarding artifact with nothing stored.
+- **Rule.** `registered_arguments(target, entry)` reads the arguments in each harness's spelling;
+  `InstallationObservation.starts_as` compares command and arguments, and both
+  `verify_installation` and `current_state_from_observation` use it. An entry whose arguments
+  differ or cannot be read is `harness-points-elsewhere` / divergent, so install, update and
+  repair rewrite it.
+- **Consequence.** Arguments added to an aart-cli entry by hand now read as drift, as a changed
+  command already did.
+- **Evidence.** `tests/config_values_test.py` (`NoConfigurationFileTest`,
+  `RegistrationArgumentsHealTest`), `tests/reconciliation_test.py`,
+  `tests/installation_verification_test.py`, `tests/harness_registration_roundtrip_test.py`.

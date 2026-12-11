@@ -34,7 +34,7 @@ from .application.credentials_and_variables import (
     credential_state,
     installation_inputs,
     installation_parts,
-    reinstall_commands,
+    reinstall_command,
     select_installations,
 )
 from .commands._artifact_account import installation_sign_ins
@@ -253,7 +253,7 @@ def _list(request: Request, actions: LocalConsumerActions) -> int:
     for key in (item for item in keys if item in named):
         inputs = _inputs(actions, key, declarations.get(key, ()))
         declared = {item.id.value: item for item in declarations.get(key, ())}
-        reinstall = reinstall_commands(key) if inputs.unfiled else ()
+        reinstall = reinstall_command(key) if inputs.unfiled else ""
         documents.append(
             {
                 "installation": key,
@@ -297,7 +297,7 @@ def _list(request: Request, actions: LocalConsumerActions) -> int:
                     for item in inputs.credentials
                 ],
                 **({"sign_in": signed[key].to_data()} if key in signed else {}),
-                **({"reinstall": list(reinstall)} if reinstall else {}),
+                **({"reinstall": reinstall} if reinstall else {}),
             }
         )
         if lines:
@@ -318,11 +318,8 @@ def _list(request: Request, actions: LocalConsumerActions) -> int:
                 lines.append(f"    set it: {_command('set', key, f'{value.input}=VALUE')}")
         if reinstall:
             lines.append(
-                "  Values cannot be set in place (no configuration file): run "
-                + " && ".join(reinstall)
+                f"  Values cannot be set in place (no configuration file): run {reinstall}"
             )
-            if inputs.credentials:
-                lines.append(f"    {_CREDENTIALS_GO}")
         for view in inputs.credentials:
             lines.append(
                 f"  {view.input}: {credential_state(view)}"
@@ -403,26 +400,16 @@ def _executed(actions: LocalConsumerActions, action: ConsumerActionKind, digest:
     return update
 
 
-_CREDENTIALS_GO = (
-    "uninstalling deletes this installation's stored credentials; the install asks for them again"
-)
-
-
 def _without_file(inputs: InstallationInputs, input_id: str) -> _Refusal:
-    """Why a declared input cannot be set here, and the commands that make it settable (B-298)."""
+    """Why a declared input cannot be set here, and the command that makes it settable (B-298)."""
 
-    explanation = (
-        "uninstall it, then install it again with these two commands (an update or an install "
-        "over it leaves a server that does not start), then set the value"
-    )
-    if inputs.credentials:
-        explanation += f"; {_CREDENTIALS_GO}"
     return _Refusal(
         f"{describe_installation(inputs.key)} was installed without a configuration file "
         "(by aart-cli 0.34 or older, with every value left empty), "
         f"so `{input_id}` cannot be set in place",
-        explanation,
-        *reinstall_commands(inputs.key),
+        "install it again over itself with this command (an update to a newer version, when "
+        "there is one, works as well), then set the value",
+        reinstall_command(inputs.key),
     )
 
 

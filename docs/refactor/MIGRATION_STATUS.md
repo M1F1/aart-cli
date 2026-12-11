@@ -4,6 +4,12 @@ This file is a chronological evidence log, newest first. Earlier VERIFIED states
 contract tested then. Current obligations are in `NEXT.md`, `plan.json` and
 `INVARIANT_TRACEABILITY.md`; earlier sharing/path allowances are superseded by §169/D-332–D-335.
 
+**2026-12-11, B-299 (D-553, D-552 amended): an install over a 0.34 installation is enough.**
+Registration arguments are observed and compared, so a stale harness entry is rewritten;
+`consume inputs set` and `list` name `consume install` over the installation instead of uninstall
+then install. Evidence: `tests/config_values_test.py`, `tests/reconciliation_test.py`,
+`tests/installation_verification_test.py`.
+
 **2026-12-11, B-298 (D-552): an installation without a configuration file says so and how to fix it.**
 `consume inputs set` gives that reason and `list` shows the declared inputs; both name uninstall
 then install, because an update leaves a server that does not start (B-299, open). Evidence:

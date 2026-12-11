@@ -168,6 +168,7 @@ class InstalledCodexWritesTheRegistrationTest(unittest.TestCase):
         self.registry.register(registration)
 
         self.assertEqual(_LAUNCHER, self.registry.observed_command(registration))
+        self.assertEqual(("--strict",), self.registry.observed_arguments(registration))
 
     def test_registering_what_is_already_there_changes_nothing(self) -> None:
         registration = self._registration(_LAUNCHER, "--strict")

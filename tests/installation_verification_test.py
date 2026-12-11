@@ -100,6 +100,18 @@ class VerificationTest(unittest.TestCase):
                 observed = InstallationObservation(**{**_fields(matching()), **override})
                 self.assertIn(expected, verify_installation(receipt(), observed))
 
+    def test_other_or_unreadable_arguments_point_elsewhere(self):
+        for arguments in (("--verbose",), None):
+            with self.subTest(arguments=arguments):
+                observed = InstallationObservation(
+                    **_fields(matching()),
+                    registered_arguments=(("tabnine", "github", arguments),),
+                )
+                self.assertEqual(
+                    verify_installation(receipt(), observed),
+                    (VerificationFinding.HARNESS_POINTS_ELSEWHERE,),
+                )
+
     def test_an_unmeasurable_launcher_is_drift_rather_than_a_pass(self):
         observed = InstallationObservation(
             **{**_fields(matching()), "launcher_digest": None},

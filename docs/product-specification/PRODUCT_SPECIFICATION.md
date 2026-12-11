@@ -13410,7 +13410,11 @@ in §172.4 (D-546); editing them after the review is not specified yet.
 - **An installation without a configuration file says so** (D-552). aart-cli 0.34 wrote none when
   nothing was stored. `consume inputs set` refuses a declared input of such an installation for that
   reason, and `consume inputs list` lists its declared inputs with their marks; both name the
-  commands that make them settable (uninstall, then install).
+  command that makes them settable: an install over the installation (an update to a newer
+  version works as well). Neither asks for an uninstall, which would delete credentials (§208).
+- **A registration is its command and its arguments** (D-553). A harness entry that names the
+  right launcher and other arguments, the harness argument included, is drift: install, update and
+  repair rewrite it.
 
 **INV-346 — A value outside the declared options is never stored.** For an input that declares
 `choices`, every value aart-cli writes to a configuration file is made of those options, in the

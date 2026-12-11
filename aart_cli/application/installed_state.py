@@ -598,7 +598,7 @@ def current_state_from_observation(
     for harness, _server, command in observation.registered_commands:
         expected = next(
             (
-                registration.command
+                registration
                 for registration in receipt.registrations
                 if registration.target.harness == harness
             ),
@@ -606,7 +606,7 @@ def current_state_from_observation(
         )
         if command is None:
             state = ComponentState.ABSENT
-        elif expected is not None and command != expected:
+        elif expected is not None and not observation.starts_as(expected):
             state = ComponentState.DIVERGENT
         else:
             state = ComponentState.MATCHED
