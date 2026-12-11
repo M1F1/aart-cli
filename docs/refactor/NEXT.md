@@ -1,6 +1,12 @@
 # AART Refactor — Next Work
 
-## Where the work is (2026-12-11, D-554, D-555)
+## Where the work is (2026-12-11, D-556)
+
+**A usage hook belongs to one installation** (§212, D-556): another live aart-cli's hook is left and
+reported; a stale one is taken over or removed, and said. B-304 and B-305 open. Not pushed.
+Evidence: `tests/usage_hooks_e2e_test.py`, `tests/cli_install_usage_hook_test.py`.
+
+## Where the work was (2026-12-11, D-554, D-555)
 
 **Typed and ticked values reach the install** (§172.4, D-554): no Enter is needed on a field,
 Continue names the field it waits for, Esc on the `[e]` form asks before dropping changes, and

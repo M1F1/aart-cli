@@ -5691,3 +5691,16 @@ Status: **open**, noncritical (found 2026-12-11 by reading the code, not reprodu
 optional field sends no answer, and an install over an installation takes unanswered values from
 what that installation holds. Ready lists the values of the prepared plan, so a returned value
 would show there. Promotion: a reproduction.
+
+## B-304 — Another installation's hook whose script is gone still counts as alive
+
+Status: **open**, noncritical (found 2026-12-11, D-556). Staleness is the data root or the
+interpreter missing. An installation whose script has moved while its old Python stays leaves a
+hook that runs nothing and that no other installation takes over; its own next start rewrites it.
+Promotion: a report of a hook that stays dead.
+
+## B-305 — Turning usage on replaces a file at the plugin's path that aart-cli did not write
+
+Status: **open**, noncritical (found 2026-12-11 by reading the code, D-556). Disabling refuses to
+delete an `aart-cli-usage.js` without aart-cli's mark, but enabling overwrites it, as before D-556.
+Promotion: a report of a lost file.

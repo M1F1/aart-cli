@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
+import os
 import unittest
 from dataclasses import replace
 from pathlib import Path
@@ -21,7 +23,7 @@ from aart_cli.cli_parser import build_parser
 from aart_cli.commands import usage
 from aart_cli.domain.result import Ok
 from aart_cli.io.consumer_settings import write_consumer_settings
-from aart_cli.io.usage_hooks import harness_file, usage_hooked
+from aart_cli.io.usage_hooks import harness_file, set_usage_hook, usage_hooked
 from tests.configured_install_command_e2e_test import COORDINATE, _environment
 
 #: Each command here runs in a temporary HOME and AART_CLI_HOME (`tests/conftest.py`).
@@ -69,6 +71,28 @@ def _install(env) -> tuple[int, dict, str]:
         "--yes",
     )
     return code, payload, reviewed + said
+
+
+def _usage(env, *argv: str) -> tuple[int, str]:
+    """A `consume usage` command, which takes no `--project`."""
+
+    out = io.StringIO()
+    with (
+        mock.patch.dict(os.environ, env.xdg, clear=False),
+        contextlib.redirect_stdout(out),
+        mock.patch("os.getcwd", return_value=str(env.project)),
+    ):
+        code = cli.main(["consume", "usage", *argv])
+    return code, out.getvalue()
+
+
+def _other_installation(env) -> str:
+    """Another aart-cli, with its own data root, that already records opencode's usage."""
+
+    other = str(env.root / "other-aart")
+    written = set_usage_hook("opencode", True, user_home=str(env.home), data_root=other)
+    assert isinstance(written, Ok), written
+    return other
 
 
 class AConsumeCommandPutsTheHookInPlace(unittest.TestCase):
@@ -148,6 +172,50 @@ class AConsumeCommandPutsTheHookInPlace(unittest.TestCase):
 
             self.assertEqual(code, 0, payload)
             self.assertNotIn("Recording", said)
+
+    def test_another_installation_s_hook_is_left_and_the_command_says_so(self) -> None:
+        for baked in ("opencode", ""):
+            with self.subTest(baked=baked), _environment() as env, _baked(baked):
+                _opencode(env)
+                other = _other_installation(env)
+                plugin = Path(harness_file("opencode", user_home=str(env.home)))
+                before = plugin.read_bytes()
+
+                code, payload, said = _run(env, "consume", "status", "--profile", "claude")
+
+                self.assertEqual(code, 0, payload)
+                self.assertEqual(plugin.read_bytes(), before)
+                self.assertIn(
+                    f"opencode already records usage for another aart-cli (data {other}); "
+                    "left as it is",
+                    said,
+                )
+                self.assertNotIn("Recording which", said)
+
+    def test_usage_show_and_enable_and_disable_say_whose_it_is(self) -> None:
+        with _environment() as env, _baked("opencode"):
+            _opencode(env)
+            other = _other_installation(env)
+            plugin = Path(harness_file("opencode", user_home=str(env.home)))
+            before = plugin.read_bytes()
+            left = (
+                f"opencode already records usage for another aart-cli (data {other}); left as it is"
+            )
+
+            code, shown = _usage(env, "show")
+            self.assertEqual(code, 0, shown)
+            self.assertIn(left, shown)
+            _, document = _usage(env, "show", "--json")
+            opencode = next(
+                item for item in json.loads(document)["harnesses"] if item["harness"] == "opencode"
+            )
+            self.assertEqual((opencode["hooked"], opencode["notice"]), (False, left))
+            for action in ("enable", "disable"):
+                code, said = _usage(env, action, "--harness", "opencode")
+                self.assertEqual(code, 0, said)
+                self.assertIn(left, said)
+                self.assertNotIn("the hook is removed", said)
+                self.assertEqual(plugin.read_bytes(), before)
 
     def test_only_a_consume_command_that_is_not_the_person_deciding_hooks(self) -> None:
         parser = build_parser()

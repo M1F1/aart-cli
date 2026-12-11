@@ -12764,6 +12764,17 @@ JSON files, in preparation for a telemetry server that does not exist yet.
   what it cannot read or write records nothing. Settings that are not JSON, or whose hooks are not
   the documented shape, are refused and left byte for byte; removing the hook removes aart-cli's
   entry only and keeps everyone else's; a plugin file aart-cli did not write is never deleted.
+- **A hook belongs to one aart-cli installation (D-556).** Several installations (another
+  `AART_CLI_HOME`) share one harness configuration. The owner of a hook is the data root it names,
+  read from the plugin's command or the settings entry. An installation writes, refreshes and removes
+  its own. Another's whose data root and interpreter both exist is never overwritten or removed, and
+  the person is told: `<harness> already records usage for another aart-cli (data <root>); left as it
+  is` -- where recording would be announced, in `consume usage show` (`--json`: `notice`), `enable`
+  and `disable`, on the Settings row and in Activity. The choice made there is still kept for this
+  installation. Another's whose data root or interpreter is gone is stale: turning recording on takes
+  it over, turning it off removes it, and each says so. A hook whose owner cannot be read counts as
+  another's that is alive, with `data unknown`. An installation records through a hook, and is
+  `hooked`, only when the hook is its own.
 - **Consent per harness.** Settings has one row per detected harness that can record:
   `Artifact usage <harness>: on|off`. When the cursor is on the row, the screen says what is
   recorded, what never is, the file the hook changes and where the uses are kept. Tabnine has no
@@ -12793,8 +12804,8 @@ harness, kind, name, project and moment, and no part of what the tool was called
 **INV-319 — Usage is recorded only in a harness whose row is on, and without asking only where the
 build says.** Until a person chooses, the rows that are on are exactly the harnesses baked from
 `AART_CLI_DEFAULT_USAGE_HARNESSES`, none when it is unset or `none`. A harness with its row off has
-no aart-cli hook; turning a row off removes that hook and leaves every other hook and plugin in its
-configuration as it was.
+no hook of this installation; turning a row off removes that hook, and a stale one (D-556), and
+leaves every other hook and plugin in its configuration as it was.
 
 **INV-320 — Concurrent writers lose nothing.** Any number of hooks and aart-cli commands writing to
 the Activity database at once, including while it is created, all record their rows.

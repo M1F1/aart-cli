@@ -67,6 +67,7 @@ def _show(request: Request, *, data_root: str, user_home: str) -> int:
                             "recording": harness in settings.value.recorded_usage,
                             "hooked": harness in usage.hooked,
                             "file": usage.file(harness),
+                            "notice": usage.notice(harness),
                         }
                         for harness in USAGE_HARNESSES
                     ],
@@ -91,9 +92,13 @@ def _show(request: Request, *, data_root: str, user_home: str) -> int:
             state = "off"
         elif harness in usage.hooked:
             state = "on"
+        elif usage.notice(harness):
+            state = "on, not hooked"
         else:
             state = "on, not hooked yet: this harness has no configuration here"
         print(f"{harness}: {state}")
+        if usage.notice(harness):
+            print(usage.notice(harness))
     print()
     lines = usage_ranking_lines(usage.ranking, limit=len(usage.ranking))
     if lines:
@@ -127,7 +132,10 @@ def record_usage_for_this_build(request: Request) -> None:
         if isinstance(settings, Err):
             return
         started = reconcile_usage_hooks(
-            settings.value.recorded_usage, user_home=user_home, data_root=data_root
+            settings.value.recorded_usage,
+            user_home=user_home,
+            data_root=data_root,
+            say=lambda line: print(line, file=sys.stderr),
         )
     except Exception:  # noqa: BLE001 -- recording usage is never what fails a command
         return
@@ -174,6 +182,7 @@ def run(request: Request) -> int:
             written = write_consumer_settings(kept, data_root=data_root)
             if isinstance(written, Err):
                 return _failure(request, written.diagnostics[0].message)
+            said.extend(changed.value.notices)
             if enabled:
                 said.extend(
                     usage_disclosure(
@@ -183,9 +192,11 @@ def run(request: Request) -> int:
                         telemetry_endpoint=telemetry_endpoint(data_root),
                     )
                 )
+            elif changed.value.left:
+                said.append(f"{harness}: recording is off for this aart-cli.")
             else:
                 said.append(
-                    f"{harness}: recording is off; the hook is removed from {changed.value}."
+                    f"{harness}: recording is off; the hook is removed from {changed.value.file}."
                 )
         if action == "forget" or request.usage_forget:
             forgotten = ActivityDatabase(f"{data_root}/state").forget_uses(harness)

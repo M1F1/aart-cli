@@ -13969,3 +13969,29 @@ changes, and Ready lists the values that are not the default.
   "set later" warning already lists the input. D-554's "so it is listed too" no longer holds.
 - **Layout.** The heading is a bullet with the values indented under it.
 - **Evidence.** `tests/ready_values_test.py`.
+
+## D-556 — A usage hook belongs to the installation whose data root it names
+
+§212, INV-319 (amends D-500, D-516).
+
+**CHANGELOG:** fix(usage): another aart-cli installation no longer overwrites or removes a usage
+hook; it says the hook is left, and takes over or removes only one whose installation is gone.
+
+- **Defect.** The hook is in the person's harness configuration, found from `~`, while an
+  installation is its data root (`AART_CLI_HOME`). A second installation with recording on rewrote
+  the hook to its own Python and data root; one with recording off removed it. Neither said so.
+- **Rule.** The data root in the hook's command is its owner, compared after resolving links. Own:
+  written, refreshed and removed as before. Another's with data root and interpreter present: left,
+  and reported. Another's missing either: stale; enabling takes it over, disabling removes it, both
+  said. Unreadable: another's, alive. Only a path that is certainly absent counts as gone; one that
+  cannot be looked at does not.
+- **The script is not part of liveness.** The owner's rule names the data root and the interpreter
+  (B-304).
+- **Consent.** `usage enable`/`disable` and the Settings row keep this installation's choice even
+  when the hook is left, and exit 0: nothing failed. Once the other is gone, the next run acts on it.
+- **Data root.** Turning a hook on creates the data root (0700) if it is not there yet, so a new
+  installation whose first command only hooked is not taken for a gone one.
+- **Claude.** Ownership is per entry: disabling removes own and stale entries and keeps another's.
+  Enabling beside a live one changes nothing, so one harness never records for two.
+- **Evidence.** `tests/usage_hooks_e2e_test.py`, `tests/cli_install_usage_hook_test.py`. Targeted
+  mutation: dropping the refusal to overwrite turned seven of these tests red.

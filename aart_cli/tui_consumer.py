@@ -1868,6 +1868,8 @@ def artifact_usage_status(
         changed_file=usage.file(harness),
         telemetry_endpoint=usage.telemetry_endpoint,
     )
+    if usage.notice(harness):
+        return (*said, usage.notice(harness))
     if harness in settings.recorded_usage and harness not in usage.hooked:
         return (
             *said,
@@ -1885,7 +1887,8 @@ def most_used(usage: ArtifactUsageView) -> tuple[str, ...]:
         else "Artifact usage is not recorded in any harness; Settings turns it on."
     )
     lines = usage_ranking_lines(usage.ranking, limit=5)
-    return separate(("Most used:", *lines) if lines else (), (recorded,))
+    others = tuple(line for _, line in usage.notices)
+    return separate(("Most used:", *lines) if lines else (), (recorded, *others))
 
 
 def settings_consequence(view: ConsumerSettings) -> tuple[str, ...]:

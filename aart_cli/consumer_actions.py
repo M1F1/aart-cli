@@ -1211,12 +1211,14 @@ class LocalConsumerActions:
                     recorded.append(harness)
         return replace(settings, artifact_usage=tuple(recorded))
 
-    def record_usage_by_default(self) -> tuple[str, ...]:
+    def record_usage_by_default(
+        self, say: Callable[[str], None] = lambda line: None
+    ) -> tuple[str, ...]:
         """Put the usage hook in place in each detected harness that records usage (§212).
 
         Recording is on without asking in the harnesses this build baked (D-502), so such a harness
-        gets its hook once it is found here, and a harness turned off loses it. A hook another
-        aart-cli wrote is rewritten to this one.
+        gets its hook once it is found here, and a harness turned off loses it. Another live
+        aart-cli's hook is left as it is, and `say` is told (D-556).
         Never raises: the harnesses newly recording are returned, and a failure records nothing.
         """
 
@@ -1227,6 +1229,7 @@ class LocalConsumerActions:
                 self._context.settings.recorded_usage,
                 user_home=self._context.host.user_home,
                 data_root=self._data_root,
+                say=say,
             )
         except Exception:  # noqa: BLE001 -- recording usage is never what stops the TUI
             return ()
