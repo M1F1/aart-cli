@@ -14070,3 +14070,18 @@ aart-cli cannot know which inputs a sign-in depends on, so it neither guesses no
   (`[e]`/the form): an update touches the installations it replaces, an install those of the same
   artifact in its reviewed harnesses.
 - **Evidence.** `tests/config_change_sign_in_test.py` (a fake whose `status` depends on `tenant`).
+
+## D-560 — `consume usage enable` where another installation records says only that
+
+Date: 2026-12-11. Amends §212 (follow-up to D-556).
+
+When the hook is left to another live aart-cli, `enable` printed the stock disclosure ("Adds a
+hook to …", "Kept only on this machine …") and exited 0, though nothing was added.
+
+- **Said.** Only the "left as it is" line and `<harness>: turn it off in that aart-cli, or remove
+  its data folder, then enable again.` (`left_hook_advice`).
+- **Exit.** Plain output is a refusal: `error: ` before the "left" line, exit 1. `--json` stays
+  `ok: true`, exit 0, and reports `left: [<harness>]` with the same `said` lines.
+- **Settings.** Nothing is recorded as on for that harness, since nothing was enabled here.
+- **Unchanged.** `consume usage show`, `disable` and the implicit enabling on other commands.
+- **Evidence.** `EnablingWhereAnotherInstallationRecordsTest` in `tests/usage_hooks_e2e_test.py`.

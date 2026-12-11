@@ -7,6 +7,7 @@ package if the project were on the import path.
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import os
@@ -19,6 +20,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from aart_cli import cli
 from aart_cli.application.consumer_views import ConsumerSettings
 from aart_cli.application.usage_recording import (
     CLAUDE_MATCHER,
@@ -48,6 +50,7 @@ from aart_cli.io.usage_hooks import (
     usage_hooked,
 )
 from aart_cli.tui_consumer import artifact_usage_status, most_used
+from tests.configured_install_command_e2e_test import _environment
 
 _SECRET = "hook-argument-never-kept"
 
@@ -685,6 +688,70 @@ class AnOlderActivityDatabaseTest(unittest.TestCase):
 
         self.assertIsInstance(written, Ok)
         self.assertEqual(read, [("older", ""), ("review", "")])
+
+
+class EnablingWhereAnotherInstallationRecordsTest(unittest.TestCase):
+    """`consume usage enable` says only what is true when the hook is left to another aart-cli."""
+
+    def _enable(self, env, *extra: str) -> tuple[int, str]:
+        out = io.StringIO()
+        with (
+            mock.patch.dict(os.environ, env.xdg, clear=False),
+            contextlib.redirect_stdout(out),
+            mock.patch("os.getcwd", return_value=str(env.project)),
+        ):
+            code = cli.main(["consume", "usage", "enable", "--harness", "opencode", *extra])
+        return code, out.getvalue()
+
+    def _setup(self, env) -> tuple[str, bytes]:
+        (env.home / ".config" / "opencode").mkdir(parents=True, exist_ok=True)
+        other = str(env.root / "other-aart")
+        written = set_usage_hook("opencode", True, user_home=str(env.home), data_root=other)
+        assert isinstance(written, Ok), written
+        return other, Path(harness_file("opencode", user_home=str(env.home))).read_bytes()
+
+    def test_it_says_what_is_true_and_is_refused(self) -> None:
+        with _environment() as env:
+            other, before = self._setup(env)
+
+            code, said = self._enable(env)
+
+            self.assertEqual(code, 1, said)
+            self.assertIn(
+                f"opencode already records usage for another aart-cli (data {other}); "
+                "left as it is",
+                said,
+            )
+            self.assertIn(
+                "turn it off in that aart-cli, or remove its data folder, then enable again", said
+            )
+            self.assertNotIn("Adds a hook", said)
+            self.assertNotIn("Kept only on this machine", said)
+            self.assertNotIn("Records each skill", said)
+            self.assertEqual(
+                Path(harness_file("opencode", user_home=str(env.home))).read_bytes(), before
+            )
+
+    def test_json_reports_it_as_a_field(self) -> None:
+        with _environment() as env:
+            self._setup(env)
+
+            code, said = self._enable(env, "--json")
+
+            document = json.loads(said)
+            self.assertEqual(code, 0, said)
+            self.assertEqual(document["left"], ["opencode"])
+            self.assertIn("left as it is", " ".join(document["said"]))
+            self.assertNotIn("Adds a hook", " ".join(document["said"]))
+
+    def test_a_hook_of_its_own_is_still_described(self) -> None:
+        with _environment() as env:
+            (env.home / ".config" / "opencode").mkdir(parents=True, exist_ok=True)
+
+            code, said = self._enable(env)
+
+            self.assertEqual(code, 0, said)
+            self.assertIn("Adds a hook to", said)
 
 
 if __name__ == "__main__":

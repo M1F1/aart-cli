@@ -8,7 +8,11 @@ import sys
 from dataclasses import replace
 
 from aart_cli import command_outcome as _common
-from aart_cli.application.usage_recording import usage_disclosure, usage_ranking_lines
+from aart_cli.application.usage_recording import (
+    left_hook_advice,
+    usage_disclosure,
+    usage_ranking_lines,
+)
 from aart_cli.configuration.paths import APPLICATION_HOME_VARIABLE, Platform, resolve_config_paths
 from aart_cli.configuration.policy import redact_text
 from aart_cli.domain.artifact_usage import USAGE_HARNESSES
@@ -171,12 +175,21 @@ def run(request: Request) -> int:
         return _failure(request, settings.diagnostics[0].message)
     kept = settings.value
     said: list[str] = []
+    left: list[str] = []
+    refused: set[str] = set()
     for harness in harnesses:
         if action in {"enable", "disable"}:
             enabled = action == "enable"
             changed = set_usage_hook(harness, enabled, user_home=user_home, data_root=data_root)
             if isinstance(changed, Err):
                 return _failure(request, changed.diagnostics[0].message)
+            if enabled and changed.value.left:
+                # Nothing was added and nothing is recorded: say only that (D-560).
+                left.append(harness)
+                refused.update(changed.value.notices)
+                said.extend(changed.value.notices)
+                said.append(left_hook_advice(harness))
+                continue
             others = tuple(item for item in kept.recorded_usage if item != harness)
             kept = replace(kept, artifact_usage=(*others, harness) if enabled else others)
             written = write_consumer_settings(kept, data_root=data_root)
@@ -211,12 +224,13 @@ def run(request: Request) -> int:
                     "ok": True,
                     "operation": f"{_OPERATION}.{action}",
                     "harnesses": list(harnesses),
+                    "left": left,
                     "said": said,
                 },
                 indent=2,
             )
         )
-    else:
-        for line in said:
-            print(line)
-    return _common.OK
+        return _common.OK
+    for line in said:
+        print(f"error: {line}" if line in refused else line)
+    return _common.ERROR if left else _common.OK

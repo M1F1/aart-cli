@@ -186,6 +186,12 @@ def other_hook_line(harness: str, hook: UsageHook | None) -> str:
     return f"{harness} already records usage for another aart-cli (data {data}); left as it is"
 
 
+def left_hook_advice(harness: str) -> str:
+    """How to change it when `enable` left the hook to another installation (D-560)."""
+
+    return f"{harness}: turn it off in that aart-cli, or remove its data folder, then enable again."
+
+
 def gone_hook_taken_line(harness: str, hook: UsageHook) -> str:
     return f"{harness}: took over the usage hook of an aart-cli that is gone (data {hook.home})"
 

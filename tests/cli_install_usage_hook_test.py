@@ -212,7 +212,7 @@ class AConsumeCommandPutsTheHookInPlace(unittest.TestCase):
             self.assertEqual((opencode["hooked"], opencode["notice"]), (False, left))
             for action in ("enable", "disable"):
                 code, said = _usage(env, action, "--harness", "opencode")
-                self.assertEqual(code, 0, said)
+                self.assertEqual(code, 1 if action == "enable" else 0, said)
                 self.assertIn(left, said)
                 self.assertNotIn("the hook is removed", said)
                 self.assertEqual(plugin.read_bytes(), before)
