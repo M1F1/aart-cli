@@ -904,7 +904,10 @@ def build_parser() -> argparse.ArgumentParser:
             "--scope",
             dest="inputs_scope",
             choices=_INSTALL_SCOPES,
-            help="the installation's scope, where the artifact is installed in both",
+            help=(
+                "the installation's scope; without it, this project's installations and the "
+                "user-scope ones are meant"
+            ),
         )
         _add_project(parser)
 
@@ -935,7 +938,10 @@ def build_parser() -> argparse.ArgumentParser:
         "names",
         nargs="*",
         metavar="COORDINATE",
-        help="ALIAS/KIND/NAME[@VERSION] of the artifact(s) to show (default: every one)",
+        help=(
+            "ALIAS/KIND/NAME[@VERSION] of the artifact(s) to show (default: every one in this "
+            "project and at user scope)"
+        ),
     )
     _add_installation(p_inputs_list)
     _add_json(p_inputs_list)

@@ -128,6 +128,7 @@ from aart_cli.application.credentials_and_variables import (
     InstallationInputs,
     configuration_identifiers,
     credential_state,
+    in_this_environment,
     installation_inputs,
 )
 from aart_cli.application.installed_setup import DeclaredArtifactSetup
@@ -3559,7 +3560,12 @@ class ConsumerScreens:
 
         configured = {item.row for item in self.configurations}
         dependants = {owner for item in self.credentials for owner in item.dependants}
-        return tuple(sorted(configured | dependants))
+        # This project's installations and the user's, as `consume inputs list` shows (D-551).
+        return tuple(
+            key
+            for key in sorted(configured | dependants)
+            if in_this_environment(key, self.project_root)
+        )
 
     def documentation_for(self, installation: str) -> str:
         """The documentation link the approved offer of this installation's version carries (§197).

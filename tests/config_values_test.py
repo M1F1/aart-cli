@@ -9,11 +9,13 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import datetime
 import io
 import json
 import os
 import pathlib
 import re
+import shlex
 import subprocess
 import tempfile
 import unittest
@@ -610,6 +612,156 @@ class SetLaterTest(unittest.TestCase):
             self.assertEqual(_launched(env, work)["SEND_CHATS"], CHATS)
             code, out = _inputs(env, "set", NAME, "tools=teams-send", "--yes")
             self.assertEqual(code, 0, out)
+
+
+class RootRuleTest(unittest.TestCase):
+    """D-551: the pure rule that an installation is in the view over some roots."""
+
+    A = "c/mcp/m@1#opencode#project#/p/a"
+    B = "c/mcp/m@1#opencode#project#/p/b"
+    U = "c/mcp/m@1#opencode#user#/home"
+
+    def test_roots_keep_this_project_and_the_user_ones(self) -> None:
+        from aart_cli.application.credentials_and_variables import (
+            InstallationSelector,
+            in_this_environment,
+            select_installations,
+        )
+
+        roots = (("project", "/p/a"), ("user", "/home"))
+        keys = (self.A, self.B, self.U, "c/mcp/m@1")
+        selected = select_installations(keys, InstallationSelector("c/mcp/m", roots=roots))
+        self.assertEqual(selected, (self.A, self.U))
+        only_user = InstallationSelector("", scope="user", roots=roots)
+        self.assertEqual(select_installations(keys, only_user), (self.U,))
+        self.assertEqual(select_installations(keys, InstallationSelector("")), keys)
+        self.assertEqual([k for k in keys if in_this_environment(k, "/p/a")], [self.A, self.U])
+        self.assertEqual([k for k in keys if in_this_environment(k, "")], list(keys))
+
+    def test_the_edge_decides_which_spellings_are_one_directory(self) -> None:
+        from aart_cli.application.credentials_and_variables import (
+            InstallationSelector,
+            select_installations,
+        )
+
+        selector = InstallationSelector("", roots=(("project", "/link/a"),))
+        self.assertEqual(select_installations((self.A,), selector), ())
+        same = select_installations((self.A,), selector, lambda r: r.replace("/link", "/p"))
+        self.assertEqual(same, (self.A,))
+
+
+def _cli(env, cwd, *argv: str, project: bool = False) -> tuple[int, str]:
+    """Run the command as typed from `cwd`, with `--project` only where the test says so."""
+
+    out = io.StringIO()
+    with (
+        mock.patch.dict(os.environ, env.xdg, clear=False),
+        mock.patch("os.getcwd", return_value=str(cwd)),
+        mock.patch("aart_cli.commands.marketplace._credential_providers", lambda: ()),
+        contextlib.redirect_stdout(out),
+    ):
+        code = cli.main([*argv, *(("--project", str(cwd)) if project else ())])
+    return code, out.getvalue()
+
+
+def _file(root: pathlib.Path) -> str:
+    path = root / ".claude/aart-cli/mcp/company/github/config/claude.conf"
+    return path.read_text(encoding="utf-8")
+
+
+class ProjectSelectionTest(unittest.TestCase):
+    """D-551: `inputs` names an installation by its root as well."""
+
+    def _two_projects(self, env) -> pathlib.Path:
+        other = env.root / "other"
+        other.mkdir()
+        for project in (env.project, other):
+            code, out = _cli(env, project, *INSTALL, "--yes", "--json", project=True)
+            self.assertEqual(code, 0, out)
+        return other
+
+    def test_set_changes_only_the_named_project_or_the_current_directory(self) -> None:
+        with _environment(authored=AUTHORED_M365) as env:
+            other = self._two_projects(env)
+            words = ("consume", "inputs", "set", NAME, f"send-chats={CHATS}", "--yes", "--json")
+            before = _file(other)
+
+            code, out = _cli(env, other, *words, "--project", str(env.project))
+            self.assertEqual(code, 0, out)
+            self.assertIn(f"send-chats={CHATS}\n", _file(env.project))
+            self.assertEqual(_file(other), before)
+
+            code, out = _cli(env, other, *words)
+            self.assertEqual(code, 0, out)
+            self.assertIn(f"send-chats={CHATS}\n", _file(other))
+
+    def test_list_shows_this_project_and_the_user_ones_not_another_project(self) -> None:
+        with _environment(authored=AUTHORED_M365) as env:
+            other = self._two_projects(env)
+            code, out = _cli(env, env.project, *INSTALL, "--scope", "user", "--yes", "--json")
+            self.assertEqual(code, 0, out)
+
+            code, out = _cli(env, env.project, "consume", "inputs", "list", "--json")
+            self.assertEqual(code, 0, out)
+            shown = {(item["scope"], item["root"]) for item in json.loads(out)["installations"]}
+            self.assertEqual(shown, {("project", str(env.project)), ("user", str(env.home))})
+
+            code, out = _cli(
+                env, other, "consume", "inputs", "list", "--scope", "project", "--json"
+            )
+            [only] = json.loads(out)["installations"]
+            self.assertEqual(only["root"], str(other))
+
+    def test_the_credentials_screens_list_only_this_project_and_the_user_ones(self) -> None:
+        from aart_cli.tui import _canonical_consumer_actions
+
+        with _environment(authored=AUTHORED_M365) as env:
+            other = self._two_projects(env)
+            code, out = _cli(env, env.project, *INSTALL, "--scope", "user", "--yes", "--json")
+            self.assertEqual(code, 0, out)
+            with mock.patch.dict(os.environ, env.xdg, clear=False):
+                composed = _canonical_consumer_actions(
+                    project=str(env.project),
+                    user_home=str(env.home),
+                    today=datetime.date(2026, 12, 11),
+                    credential_providers=(),
+                    credential_entry=(),
+                )
+            screens = composed.value.source().screens
+            roots = {key.split("#")[-1] for key in screens.user_input_artifacts()}
+            self.assertEqual(roots, {str(env.project), str(env.home)})
+            self.assertNotIn(str(other), roots)
+
+    def test_a_symlinked_spelling_selects_the_same_project(self) -> None:
+        with _environment(authored=AUTHORED_M365) as env:
+            other = self._two_projects(env)
+            link = env.root / "link"
+            link.symlink_to(env.project)
+            words = ("consume", "inputs", "set", NAME, f"send-chats={CHATS}", "--yes", "--json")
+            before = _file(other)
+            code, out = _cli(env, other, *words, "--project", str(link))
+            self.assertEqual(code, 0, out)
+            self.assertIn(f"send-chats={CHATS}\n", _file(env.project))
+            self.assertEqual(_file(other), before)
+
+    def test_project_and_user_both_refuse_and_each_line_picks_one(self) -> None:
+        with _environment(authored=AUTHORED_M365) as env:
+            code, out = _cli(env, env.project, *INSTALL, "--yes", "--json", project=True)
+            self.assertEqual(code, 0, out)
+            code, out = _cli(env, env.project, *INSTALL, "--scope", "user", "--yes", "--json")
+            self.assertEqual(code, 0, out)
+            words = ("consume", "inputs", "set", NAME, f"send-chats={CHATS}", "--yes", "--json")
+
+            code, out = _cli(env, env.project, *words)
+            self.assertNotEqual(code, 0, out)
+            lines = json.loads(out)["diagnostics"][0]["remediation"]
+            self.assertEqual(len(lines), 2, lines)
+            for line in lines:
+                flags = shlex.split(line.partition(": ")[2])
+                code, out = _cli(env, env.project, *words, *flags)
+                self.assertEqual(code, 0, (line, out))
+            self.assertIn(f"send-chats={CHATS}\n", _file(env.home))
+            self.assertIn(f"send-chats={CHATS}\n", _file(env.project))
 
 
 if __name__ == "__main__":

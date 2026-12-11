@@ -9,6 +9,7 @@ of a credential; the views it takes are the ones the machine was already measure
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from aart_cli.domain.inputs import SKIPPED_INPUT
@@ -42,12 +43,51 @@ class InstallationSelector:
     coordinate: str
     harness: str = ""
     scope: str = ""
+    #: The root each scope lives under, as (scope, root) pairs: this project for `project`, the
+    #: home for `user` (D-551). Empty names every root; a scope with no pair here is in no view.
+    roots: tuple[tuple[str, str], ...] = ()
 
 
-def select_installations(keys: tuple[str, ...], selector: InstallationSelector) -> tuple[str, ...]:
+def _identity(root: str) -> str:
+    return root
+
+
+def in_roots(
+    key: str, roots: tuple[tuple[str, str], ...], canonical: Callable[[str], str] = _identity
+) -> bool:
+    """Whether an installation is in the view over `roots`: its scope's root is its own (D-551).
+
+    Like `owner_in_view`, it compares what it is given; `canonical` is how the edge says two
+    spellings of a directory are one (D-544, `os.path.realpath`). An empty `roots` is no view at
+    all, and a key that names no owner is in none.
+    """
+
+    _, _, scope, root = installation_parts(key)
+    return bool(scope) and any(
+        scope == name and canonical(root) == canonical(wanted) for name, wanted in roots
+    )
+
+
+def in_this_environment(key: str, project_root: str) -> bool:
+    """Whether an installation is this project's or a user-scope one (D-551).
+
+    For a view that does not know the home: every user-scope installation is the home's. An empty
+    `project_root` is a session that knows no project, and leaves nothing out (`reached_from`).
+    """
+
+    _, _, scope, root = installation_parts(key)
+    return not project_root or scope == "user" or (scope == "project" and root == project_root)
+
+
+def select_installations(
+    keys: tuple[str, ...],
+    selector: InstallationSelector,
+    canonical: Callable[[str], str] = _identity,
+) -> tuple[str, ...]:
     """The installations among `keys` the selector names, in the order they were given.
 
-    An artifact is named whole: `alias/mcp/git` never names `alias/mcp/github`.
+    An artifact is named whole: `alias/mcp/git` never names `alias/mcp/github`. With `roots`, an
+    installation of another project is not named (D-551).
     """
 
     chosen: list[str] = []
@@ -56,6 +96,8 @@ def select_installations(keys: tuple[str, ...], selector: InstallationSelector) 
         if selector.coordinate not in ("", coordinate, coordinate.partition("@")[0]):
             continue
         if selector.harness not in ("", label) or selector.scope not in ("", scope):
+            continue
+        if selector.roots and not in_roots(key, selector.roots, canonical):
             continue
         chosen.append(key)
     return tuple(chosen)

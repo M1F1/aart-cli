@@ -12169,7 +12169,9 @@ refines §161.8, §169.4 and §186, and leaves §186's install-time flags as the
   TUI's own.
 - **An installation is named, never guessed.** A command names an artifact as
   `ALIAS/KIND/NAME`, with or without `@VERSION`. `--harness` and `--scope` narrow it, and
-  `--project` names the project root. The artifact name must match whole, so `alias/mcp/git` never
+  `--project` names the project root (default: the current directory). Without `--scope`, the
+  candidates of every action are this project's installations and the user-scope ones, never another
+  project's (D-551). The artifact name must match whole, so `alias/mcp/git` never
   names `alias/mcp/github`.
 
   `set` and `set-credential` change exactly one installation (§169.3). When the name matches more

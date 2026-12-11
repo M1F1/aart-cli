@@ -13839,3 +13839,27 @@ they said `set` and the TUI edit only a stored value.
   with `inputs list`'s marks. `unstored_inputs` is gone: every declared input is listed alike.
 - **Evidence.** `tests/config_values_test.py` (`SetLaterTest`, `EditPlanTest`),
   `tests/config_values_tui_test.py` (`SetLaterInTheTuiTest`).
+
+## D-551 — `consume inputs` names an installation by its root too
+
+§198 (found by hand with m365-mcp in three projects; narrows B-288).
+
+- **Defect.** `_one_installation` built `InstallationSelector(coordinate, harness, scope)` and
+  `select_installations` never compared the root, so `--project` and the current directory selected
+  nothing: with an artifact in several projects `set` and `set-credential` refused with the very
+  flags that were given, and `list` showed every project's installations.
+- **Rule.** `InstallationSelector.roots` (scope, root pairs) and the pure `in_roots`, next to
+  `select_installations`. The edge passes `os.path.realpath` as the comparison, as D-544 does, so a
+  symlinked spelling is the same project. Roots: this project (`--project`, else the current
+  directory) for project scope, the home for user scope (`environment_roots`, D-549). A key with no
+  owner is in no view.
+- **No `--scope`.** Candidates are this project's installations and the user-scope ones. One match
+  is used; several are refused with lines whose flags, run as given, pick exactly one
+  (`--scope user`, or `--scope project --project ROOT`).
+- **`list`.** §198 and the help promised "each installation" and `--project`, never the whole
+  machine, so it is narrowed the same way and `--scope` narrows further; no whole-machine flag.
+  Help text updated.
+- **TUI 22/22a.** They did list other projects' installations (`user_input_artifacts` took every
+  configuration). It now keeps this project's and the user's (`in_this_environment`), as Installed
+  does by default (§210); an empty project root leaves nothing out.
+- **Evidence.** `tests/config_values_test.py` (`ProjectSelectionTest`, `RootRuleTest`).

@@ -13,6 +13,7 @@ asks for it on the terminal this process lends it, and the answer goes from the 
 from __future__ import annotations
 
 import json
+import os
 import shlex
 import sys
 from datetime import date
@@ -43,7 +44,7 @@ from .domain.inputs import (
     config_value_text,
     normalize_config_value,
 )
-from .domain.installation_owner import describe_installation
+from .domain.installation_owner import describe_installation, environment_roots
 from .domain.result import Err
 from .io.terminal_briefing import BriefingHandover, terminal_present
 from .model import Request
@@ -153,10 +154,13 @@ def _one_installation(request: Request, actions: LocalConsumerActions) -> Instal
     if len(request.profiles) > 1:
         raise _Refusal("name one harness: a change is made to one installation")
     selector = InstallationSelector(
-        coordinate, request.profiles[0] if request.profiles else "", request.inputs_scope or ""
+        coordinate,
+        request.profiles[0] if request.profiles else "",
+        request.inputs_scope or "",
+        _roots(request, actions),
     )
     keys = _installations(actions, actions.declared_config_inputs())
-    chosen = select_installations(keys, selector)
+    chosen = select_installations(keys, selector, os.path.realpath)
     if not chosen:
         raise _Refusal(
             f"no installation of {coordinate} with inputs matches",
@@ -168,6 +172,17 @@ def _one_installation(request: Request, actions: LocalConsumerActions) -> Instal
             *(f"{describe_installation(key)}: {_selection_flags(key)}" for key in chosen),
         )
     return _inputs(actions, chosen[0])
+
+
+def _roots(request: Request, actions: LocalConsumerActions) -> tuple[tuple[str, str], ...]:
+    """Edge: where this project and the home are; the installations named are those (D-551)."""
+
+    project = actions.source().screens.project_root or os.path.realpath(
+        request.project or os.getcwd()
+    )
+    home = os.path.abspath(request.user_home or os.path.expanduser("~"))
+    roots = environment_roots(project_root=project, user_home=home, scope=None)
+    return tuple((scope.value, root) for scope, root in roots.items())
 
 
 def _selection_flags(key: str) -> str:
@@ -216,12 +231,15 @@ def _installations(
 def _list(request: Request, actions: LocalConsumerActions) -> int:
     declarations = actions.declared_config_inputs()
     keys = _installations(actions, declarations)
+    roots = _roots(request, actions)
     named = {
         key
         for name in request.names or ("",)
         for harness in request.profiles or ("",)
         for key in select_installations(
-            keys, InstallationSelector(name, harness, request.inputs_scope or "")
+            keys,
+            InstallationSelector(name, harness, request.inputs_scope or "", roots),
+            os.path.realpath,
         )
     }
     documents: list[dict[str, object]] = []

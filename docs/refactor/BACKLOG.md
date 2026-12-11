@@ -5572,7 +5572,8 @@ rule per harness that an empty file may go.
 
 ## B-288 — Unscoped whole-machine reads are measured under one root
 
-Status: **open**, noncritical (D-543). `read_installed_inspections` with `scope=None` and no
+Status: **open**, noncritical (D-543); narrowed by D-551: `consume inputs` no longer reads across
+projects, so only the signature remains. `read_installed_inspections` with `scope=None` and no
 `scope_roots` measures every installation, whatever its project, under the one `harness_root`; only
 the TUI path passes `scope_roots`. No CLI caller does this now, but the signature allows it.
 Promotion: require `scope_roots` when `scope` is `None`.
