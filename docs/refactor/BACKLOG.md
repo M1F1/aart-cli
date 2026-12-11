@@ -5624,9 +5624,8 @@ user who clears a value and finds it still set.
 
 ## B-295 — Credentials and variables does not know about defaults or choices
 
-Status: **open**, noncritical (found 2026-12-10 during D-546). Screens 22 and 22a list only stored
-values, without `(default)` marks, and 22c takes typed text for an input with `choices` (the check
-refuses an outside value). Promotion: with part 3 of the config-values plan.
+Status: **done** (D-550 for 22a's list and marks; D-558, 2026-12-11, for 22c, which now uses the
+install form's field: toggles, marks, `empty_means` and reset to default).
 
 ## B-296 — Bare `pytest` cannot import `aart_cli`
 
@@ -5674,9 +5673,8 @@ refuses or asks for a secret.
 
 ## B-301 — Esc on 22c drops a typed value without asking
 
-Status: **open**, noncritical (found 2026-12-11, D-554). 22c holds its own one-value draft, and
-leaving it forgets what was typed. D-554's question belongs to the `[e]` form, which has a reviewed
-plan to compare with. Promotion: a report of a value lost there.
+Status: **done** (D-558, 2026-12-11). 22c compares with the value its field opened with and asks
+Keep / Discard / Stay.
 
 ## B-302 — A new preparation from 05 can replace what was typed on 07
 
@@ -5707,10 +5705,8 @@ Promotion: a report of a lost file.
 
 ## B-306 — The TUI cannot clear an optional value
 
-Status: **open**, noncritical (found 2026-12-11 by reading the code, D-557). 22c's draft field is
-built as required whatever the input declares, so Continue refuses an empty value that
-`consume inputs set INPUT=` accepts, although D-550 gives 22/22a the same rules. Promotion: a report,
-or the next change to 22b-22d.
+Status: **done** (D-558, 2026-12-11). 22c's field is built from the declaration. A single choice is
+still never cleared on screen, as on 07 (D-546).
 
 ## B-307 — An unstored value is said to be the default, but the launcher passes nothing
 
@@ -5720,3 +5716,11 @@ absent optional value unset (D-550), so the server's own default applies, which 
 manifest's. For an input declaring both, such as `tools`, the review of clearing says `empty_means`
 while the list then says `teams-read (default)`. Promotion: a server whose default differs from its
 manifest's.
+
+## B-308 — Three repository tests fail in files D-558 did not touch
+
+Status: **open**, noncritical (found 2026-12-11 during D-558, with `python3 -m unittest` on macOS).
+`source_remediation_test` refuses a command named at `registry.py:1197`,
+`aart-cli maintain candidate promote` without its required arguments. Two
+`quality_gates_test.RedundantGateTest` tests find no redundant gate where they expect `integration`
+and the unit gate. Promotion: the next release gate run that shows them.

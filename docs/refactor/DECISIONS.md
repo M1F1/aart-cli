@@ -14019,3 +14019,33 @@ that is already empty changes nothing without an error, `inputs list` names the 
   and SSH.
 - **Evidence.** `tests/config_values_fixes_test.py`. It stands in for `venv` and pip, so it also
   runs where `ensurepip` fails (B-297).
+
+## D-558 — 22c edits a value with the install form's field
+
+§172.4, §220 (amends D-550 and D-554; closes B-295, B-301 and B-306).
+
+**CHANGELOG:** fix(inputs): editing a configuration value after install offers the same toggles,
+default and changed marks, empty meaning and reset to default as the install form, can clear an
+optional value, and asks before dropping a change.
+
+- **Defect.** 22c was a plain text field: `tools [teams-read,teams-send]`, with no options, marks,
+  `empty_means` or way back to the default. It required a value whatever the input declared, and Esc
+  dropped what was typed.
+- **One field.** 22c's draft holds one `InstallationConfigField`, made by `configuration_edit_field`
+  from the approved declaration and what the chosen harnesses hold. The keys, the reducer events and
+  the drawn lines are those of 07 and 16. The view carries the declarations
+  (`ConfigurationFileView.declared`); `marks` is derived from them.
+- **Nothing stored.** The field opens on the default, which is what the installation runs (D-546).
+  Continue then offers to store it; the review says `<default> (default) → <default> (default)`.
+- **Harnesses that disagree.** Nothing is chosen, and Continue is refused with `the chosen harnesses
+  hold different values` until the person types, ticks or resets. Without this an untouched optional
+  field, now allowed to be empty, would clear every harness on Continue.
+- **Answers.** The edit sends every accepted value, an empty one too (`accepted_values`); the
+  install forms still send no answer for an empty optional field (§187).
+- **Esc.** With a value other than the one the field opened with, 22c asks Keep / Discard / Stay.
+  Coming back from 22d keeps what was typed and ticked.
+- **No description.** Where the installation's declarations cannot be read, the field is a required
+  text value labelled by its id, as before.
+- **Evidence.** `tests/config_value_edit_tui_test.py`, which drives the real shell and adapter from
+  22 to the written configuration file. Targeted mutation: making the field always required turned
+  seven of its tests red.

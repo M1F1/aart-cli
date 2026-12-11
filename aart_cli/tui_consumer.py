@@ -37,8 +37,10 @@ from aart_cli.application.consumer_ui import (
     ConsumerUiEventKind,
     ConsumerUiState,
     InstallationConfigDraft,
+    InstallationConfigField,
     KeyBinding,
     WorkflowStepStatus,
+    configuration_edit_field,
     input_form_open,
     key_bindings,
     key_event,
@@ -176,6 +178,7 @@ from aart_cli.authoring.check import AuthorCheckReport
 from aart_cli.domain.artifact_usage import USAGE_HARNESSES
 from aart_cli.domain.inputs import (
     SKIPPED_INPUT,
+    ConfigInput,
     config_review_from,
     config_review_to,
     config_value_text,
@@ -592,28 +595,29 @@ def render_configuration_value_form(
     harnesses: tuple[str, ...],
     draft: InstallationConfigDraft,
     current_row: str,
+    declared: ConfigInput | None = None,
 ) -> tuple[str, ...]:
-    """Screen 22c: one ordinary value, using screen 07's accept-before-continue contract."""
+    """Screen 22c: one ordinary value, in the install form's field (D-558)."""
 
-    if not input_id or all(item.id != input_id for item in draft.fields):
+    field = next((item for item in draft.fields if item.id == input_id), None)
+    if not input_id or field is None:
         return (
             "Choose an installed artifact and configuration input before entering a value.",
             "No configuration change has been prepared.",
         )
-    value = draft.value(input_id)
-    problem = draft.problem(input_id)
-    shown = (
-        "[value hidden because it looks like a credential]"
-        if problem and "credential" in problem
-        else f"[{value}]"
+    guidance = None if declared is None else declared.guidance
+    lines = list(
+        _config_field_lines(
+            field,
+            current_row,
+            label=input_id if guidance is None else guidance.label,
+            example=None if guidance is None else guidance.example,
+            validation_hint="" if guidance is None else guidance.validation_hint,
+            empty_means=None if guidance is None else guidance.empty_means,
+        )
     )
-    lines = [f"{'>' if current_row == input_id else ' '} {input_id} {shown}"]
-    if problem:
-        lines.append(f"    {problem}")
-    elif any(item.id == input_id and item.accepted for item in draft.fields):
-        lines.append("    accepted")
     mark = ">" if current_row == CONFIG_CONTINUE_ROW else " "
-    lines.append(f"{mark} {_continue_label(draft)}")
+    lines.extend(("", f"{mark} {_continue_label(draft)}"))
     return tuple(lines)
 
 
@@ -630,14 +634,16 @@ def configuration_value_status(
     harnesses: tuple[str, ...],
     held: tuple[tuple[str, str | None], ...] = (),
     documentation: str = "",
+    default: str | None = None,
 ) -> tuple[str, ...]:
     """Screen 22c's state: which value of which artifact, for which harnesses, and what it is.
 
-    `held` is what each chosen harness holds now. When they agree the field opens holding it
-    (`CanonicalScreenSource.drafted`), so only a disagreement needs saying.
+    `held` is what each chosen harness holds now, None where it stores nothing and runs `default`.
+    When they agree the field opens holding it (`configuration_edit_field`), so only a
+    disagreement needs saying.
     """
 
-    differing = len({value for _harness, value in held}) > 1
+    differing = len({value if value is not None else default or "" for _harness, value in held}) > 1
     return separate(
         (
             f"Change {input_id} for {describe_installation(coordinate)}",
@@ -646,7 +652,7 @@ def configuration_value_status(
         (
             (
                 "The chosen harnesses hold different values, so the field starts empty:",
-                *(f"  {harness}: {_held(value)}" for harness, value in held),
+                *(f"  {harness}: {config_review_from(value, default)}" for harness, value in held),
             )
             if differing
             else ()
@@ -657,10 +663,6 @@ def configuration_value_status(
             "Credentials stay with their provider and are not accepted here.",
         ),
     )
-
-
-def _held(value: str | None) -> str:
-    return "(empty)" if value is None else value
 
 
 def configuration_review_status(
@@ -2137,6 +2139,46 @@ def _shown_config_value(value: str | None, default: str | None, empty_means: str
     return f"[{value or ''}]" if said is None or said == value else said
 
 
+def _config_field_lines(
+    field: InstallationConfigField,
+    current_row: str,
+    *,
+    label: str,
+    example: str | None,
+    validation_hint: str,
+    empty_means: str | None,
+) -> tuple[str, ...]:
+    """One config value as 07, 16 and 22c draw it (D-558): its line, options and problem."""
+
+    problem = field.problem
+    shown = (
+        "[<credential-shaped value refused>]"
+        if problem is not None and "credential" in problem
+        else _shown_config_value(field.value, field.default, empty_means)
+    )
+    mark = ">" if current_row == field.row else " "
+    accepted = "  accepted" if field.accepted and problem is None else ""
+    optional = "" if field.required else ", optional"
+    lines = [f"{mark} {label} ({field.id}{optional}): {shown}{accepted}"]
+    if field.choices is not None:
+        # §220: one row per option, in the manifest's order.
+        chosen = field.choices.parts(field.value) if field.value else ()
+        for option, row in zip(field.choices.options, field.rows, strict=True):
+            picked = option.value in chosen
+            if field.choices.multiple:
+                box = "[x]" if picked else "[ ]"
+            else:
+                box = "(•)" if picked else "( )"
+            lines.append(f"{'>' if current_row == row else ' '}   {box} {option.label}")
+    if example:
+        lines.append(f"    (e.g. {example})")
+    if problem is not None:
+        lines.append(f"    Problem: {problem}")
+    elif validation_hint:
+        lines.append(f"    {validation_hint}")
+    return tuple(lines)
+
+
 def render_installation_config_form(
     inputs: tuple[InputView, ...],
     draft: InstallationConfigDraft,
@@ -2171,35 +2213,16 @@ def render_installation_config_form(
             lines.extend(("", heading))
         lines.append("")
         view = projected.get(field.row)
-        label = field.id if view is None else view.label
-        problem = field.problem
-        shown = (
-            "[<credential-shaped value refused>]"
-            if problem is not None and "credential" in problem
-            else _shown_config_value(
-                field.value, field.default, None if view is None else view.empty_means
+        lines.extend(
+            _config_field_lines(
+                field,
+                current_row,
+                label=field.id if view is None else view.label,
+                example=None if view is None else view.example,
+                validation_hint="" if view is None else view.validation_hint,
+                empty_means=None if view is None else view.empty_means,
             )
         )
-        mark = ">" if current_row == field.row else " "
-        accepted = "  accepted" if field.accepted and problem is None else ""
-        optional = "" if field.required else ", optional"
-        lines.append(f"{mark} {label} ({field.id}{optional}): {shown}{accepted}")
-        if field.choices is not None:
-            # §220: one row per option, in the manifest's order.
-            chosen = field.choices.parts(field.value) if field.value else ()
-            for option, row in zip(field.choices.options, field.rows, strict=True):
-                picked = option.value in chosen
-                if field.choices.multiple:
-                    box = "[x]" if picked else "[ ]"
-                else:
-                    box = "(•)" if picked else "( )"
-                lines.append(f"{'>' if current_row == row else ' '}   {box} {option.label}")
-        if view is not None and view.example:
-            lines.append(f"    (e.g. {view.example})")
-        if problem is not None:
-            lines.append(f"    Problem: {problem}")
-        elif view is not None and view.validation_hint:
-            lines.append(f"    {view.validation_hint}")
         # §197: once per installation, under its first value, rather than repeated under each.
         if view is not None and view.documentation and field.owner not in documented:
             documented.add(field.owner)
@@ -2460,7 +2483,7 @@ class ConsumerScreenSource(Protocol):
     def selected(self, state: ConsumerUiState) -> tuple[str, ...] | None:
         """What this screen opens with ticked, or `None` where it has no opinion."""
 
-    def drafted(self, state: ConsumerUiState) -> str | None:
+    def drafted(self, state: ConsumerUiState) -> str | InstallationConfigDraft | None:
         """What the field this screen edits opens holding, or `None` where it opens empty."""
 
 
@@ -2879,7 +2902,7 @@ def _review_facts(state: ConsumerUiState, screens: "ConsumerScreens") -> tuple[s
     if screen is ConsumerScreen.CONFIGURATION_REVIEW:
         if screens.lifecycle is None:
             return ("That configuration change is not prepared any more.",)
-        answers = dict(state.configuration_draft.answers)
+        answers = dict(state.configuration_draft.accepted_values)
         if state.configuration_input not in answers:
             return render_lifecycle_plan(screens.lifecycle, state.session.profile)
         default, empty_means = next(
@@ -3453,18 +3476,22 @@ def _reload(
         reloaded, _ = reduce_consumer_ui(
             reloaded, ConsumerUiEvent(ConsumerUiEventKind.SET_SELECTION, rows=seed)
         )
-    text = source.drafted(reloaded) if entering else None
-    if text is None:
+    opening = source.drafted(reloaded) if entering else None
+    if opening is None:
         return reloaded
-    event = (
-        ConsumerUiEvent(ConsumerUiEventKind.EDIT_COLLECTION, key="summary", text=text)
-        if reloaded.session.screen is MaintainerScreen.COLLECTION_EDITOR
-        else ConsumerUiEvent(
-            ConsumerUiEventKind.EDIT_CONFIGURATION, key=reloaded.configuration_input, text=text
-        )
+    if not isinstance(opening, InstallationConfigDraft):
+        summary = ConsumerUiEvent(ConsumerUiEventKind.EDIT_COLLECTION, key="summary", text=opening)
+        drafted, _ = reduce_consumer_ui(reloaded, summary)
+        return drafted
+    opened, _ = reduce_consumer_ui(
+        reloaded,
+        ConsumerUiEvent(ConsumerUiEventKind.OPEN_CONFIGURATION, config_draft=opening),
     )
-    drafted, _ = reduce_consumer_ui(reloaded, event)
-    return drafted
+    # An input with `choices` is a row per option, so the rows follow the field.
+    rowed, _ = reduce_consumer_ui(
+        opened, ConsumerUiEvent(ConsumerUiEventKind.SET_ROWS, rows=source.rows(opened))
+    )
+    return rowed
 
 
 @dataclass(frozen=True, slots=True)
@@ -4172,11 +4199,10 @@ class CanonicalScreenSource:
                 or any(name == state.configuration_input for name, _value in item.values)
             )
         if screen is ConsumerScreen.CONFIGURATION_VALUE:
-            return (
-                (state.configuration_input, CONFIG_CONTINUE_ROW)
-                if state.configuration_input
-                else ()
-            )
+            if not state.configuration_input:
+                return ()
+            rows = tuple(row for item in state.configuration_draft.fields for row in item.rows)
+            return (*rows, CONFIG_CONTINUE_ROW)
         if input_form_open(state):
             drawn = {
                 item.row
@@ -4438,23 +4464,41 @@ class CanonicalScreenSource:
             raise ValueError(f"no Collection is offered as {key}")
         return entry.view(selected)
 
-    def drafted(self, state: ConsumerUiState) -> str | None:
-        """22c opens holding the value the chosen harnesses share, unaccepted (CP-23 task 14).
+    def drafted(self, state: ConsumerUiState) -> str | InstallationConfigDraft | None:
+        """What 52's summary or 22c's field opens holding.
 
-        Harnesses that disagree, or that hold nothing, open it empty: choosing one of their values
-        for the reader would be a decision the screen has no business making.
+        22c's is the install form's field, on what the chosen harnesses hold (D-558). Harnesses
+        that disagree open it with nothing chosen: choosing one of their values for the reader
+        would be a decision the screen has no business making (CP-23 task 14).
         """
 
         if state.session.screen is MaintainerScreen.COLLECTION_EDITOR:
             collection = self._opened_collection(state)
             return None if collection is None else collection.summary
-        if state.session.screen is not ConsumerScreen.CONFIGURATION_VALUE:
+        if (
+            state.session.screen is not ConsumerScreen.CONFIGURATION_VALUE
+            or not state.configuration_input
+        ):
             return None
-        held = {value for _harness, value in self._held(state, state.configuration_targets)}
-        if len(held) != 1:
-            return None
-        (value,) = held
-        return value
+        field = configuration_edit_field(
+            state.configuration_input,
+            self._declared(state),
+            tuple(value for _harness, value in self._held(state, state.configuration_targets)),
+        )
+        return InstallationConfigDraft((field,))
+
+    def _declared(self, state: ConsumerUiState) -> ConfigInput | None:
+        """The approved declaration of the input 22c edits, where it can be read."""
+
+        return next(
+            (
+                item
+                for file in self._screens.configurations_for(state.user_inputs_artifact)
+                for item in file.declared
+                if item.id.value == state.configuration_input
+            ),
+            None,
+        )
 
     def _held(
         self, state: ConsumerUiState, harnesses: tuple[str, ...]
@@ -5126,12 +5170,14 @@ class CanonicalScreenSource:
                 )
             )
         if screen is ConsumerScreen.CONFIGURATION_VALUE and self.rows(state):
+            declared = self._declared(state)
             return configuration_value_status(
                 state.user_inputs_artifact,
                 state.configuration_input,
                 state.configuration_targets,
                 self._held(state, state.configuration_targets),
                 screens.documentation_for(state.user_inputs_artifact),
+                None if declared is None else declared.default,
             )
         if screen in _REVIEW_SCREENS:
             return _review_facts(state, screens)
@@ -5932,6 +5978,7 @@ class CanonicalScreenSource:
                 state.configuration_targets,
                 state.configuration_draft,
                 state.current_row,
+                self._declared(state),
             )
         if screen in (ConsumerScreen.CREDENTIAL_DETAILS, ConsumerScreen.CREDENTIAL_ACTION):
             record = screens.credential(state.focus)

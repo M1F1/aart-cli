@@ -13460,6 +13460,18 @@ in §172.4 (D-546); editing them after the review is not specified yet.
 - **A local checkout is not adopted** (D-557). When `maintain upstream adopt` refuses a path or a
   `file:` URL, it also names `maintain upstream scan` and `maintain candidate promote --checkout`.
 
+**Amended 2026-12-11 by D-558.** Screen 22c edits a value with the field of 07 (§172.4):
+
+- **The same field.** Its label and value on one line with the `(default)`, `(changed, default: …)`
+  and `(empty: …)` words, one row per option for `choices`, the problem or validation hint under it,
+  the same keys, and `[d] Reset to default` in the legend where there is something to go back to.
+- **What it opens with.** The value the chosen harnesses share; nothing stored is the default.
+  Where they differ, nothing is chosen and Continue is refused until the person types, ticks or
+  resets.
+- **Continue and Esc** are §172.4's. An optional value may be left empty, which clears it. Esc with
+  a changed value asks `Keep the changes / Discard them / Stay`. Returning from 22d keeps the change.
+  The change is still made only through 22d's review.
+
 **INV-346 — A value outside the declared options is never stored.** For an input that declares
 `choices`, every value aart-cli writes to a configuration file is made of those options, in the
 manifest's order and each once, or is the `AART_NOT_SET` placeholder.

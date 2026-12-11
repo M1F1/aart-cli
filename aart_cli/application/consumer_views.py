@@ -1555,21 +1555,28 @@ class ConfigurationFileView:
     #: because three harnesses are three files that all carry it. Empty where the record names no
     #: owner, and `row` is then the coordinate.
     installation: str = ""
-    #: What each declared input says about itself: (input, default, empty_means). It is what lets a
-    #: screen say `(default)` and `(empty: …)` as `consume inputs list` does, and list an input
-    #: that holds no value (D-550). Empty where the declarations could not be read.
-    marks: tuple[tuple[str, str | None, str | None], ...] = ()
+    #: The approved declarations of the artifact's `kind: config` inputs: what lets a screen say
+    #: `(default)` and `(empty: …)` as `consume inputs list` does, list an input that holds no value
+    #: (D-550), and edit one with its options and rule (D-558). Empty where they could not be read.
+    declared: tuple[ConfigInput, ...] = ()
+
+    @property
+    def marks(self) -> tuple[tuple[str, str | None, str | None], ...]:
+        """What each declared input says about itself: (input, default, empty_means)."""
+
+        return tuple(
+            (
+                item.id.value,
+                item.default,
+                None if item.guidance is None else item.guidance.empty_means,
+            )
+            for item in self.declared
+        )
 
     def __post_init__(self) -> None:
         if (
-            not isinstance(self.marks, tuple)
-            or any(
-                not isinstance(item, tuple)
-                or len(item) != 3
-                or not isinstance(item[0], str)
-                or any(not isinstance(part, (str, type(None))) for part in item[1:])
-                for item in self.marks
-            )
+            not isinstance(self.declared, tuple)
+            or any(not isinstance(item, ConfigInput) for item in self.declared)
             or not isinstance(self.coordinate, str)
             or not self.coordinate
             or not isinstance(self.harness, str)

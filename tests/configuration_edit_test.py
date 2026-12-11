@@ -283,7 +283,8 @@ class ConfigurationValueOpensOnWhatIsHeldTest(unittest.TestCase):
 
         self.assertEqual(state.configuration_draft.value(INPUT.value), "old-team")
         self.assertEqual(state.configuration_draft.answers, ())
-        self.assertIn(f"> {INPUT.value} [old-team]", source.actions(state))
+        # This view carries no declaration, so the input's id is its label.
+        self.assertIn(f"> {INPUT.value} ({INPUT.value}): [old-team]", source.actions(state))
 
     def test_harnesses_holding_different_values_open_an_empty_field_and_say_so(self) -> None:
         source, state = _source_and_state({"claude": "team-a", "opencode": "team-b"})
