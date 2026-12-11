@@ -5717,11 +5717,10 @@ manifest's. For an input declaring both, such as `tools`, the review of clearing
 while the list then says `teams-read (default)`. Promotion: a server whose default differs from its
 manifest's.
 
-## B-308 — Three repository tests fail in files D-558 did not touch
+## B-308 — Two repository tests fail in files D-558 did not touch
 
 Status: **open**, noncritical (found 2026-12-11 during D-558, with `python3 -m unittest` on macOS).
-`source_remediation_test` refuses a command named at `registry.py:1197`,
-`aart-cli maintain candidate promote` without its required arguments. Two
+The `source_remediation_test` failure was fixed in D-561. Two
 `quality_gates_test.RedundantGateTest` tests find no redundant gate where they expect `integration`
 and the unit gate. Promotion: the next release gate run that shows them.
 

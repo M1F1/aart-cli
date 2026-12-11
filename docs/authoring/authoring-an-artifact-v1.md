@@ -131,8 +131,8 @@ command for the intended harness installations, review all stage results, then p
 content. After changing and committing the content, synchronize that Registry, update the local
 installation and test again. No separate Candidate Test Install process or remote push is required.
 To bring a local author checkout into that Registry, use `maintain upstream scan --checkout DIR` and
-then `maintain candidate promote --checkout DIR` (see each command's `--help` for its other flags),
-because `maintain upstream adopt` reads only HTTPS and SSH URLs.
+then `maintain candidate promote` with the same flags and `--candidate SHA256` (see each command's
+`--help`), because `maintain upstream adopt` reads only HTTPS and SSH URLs.
 
 The command operates only on already installed MCPs, individually or in batches, and also lets a
 consumer check existing installations without an authoring workflow. It reports two stages

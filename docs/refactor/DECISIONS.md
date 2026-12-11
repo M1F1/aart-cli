@@ -14085,3 +14085,18 @@ hook to …", "Kept only on this machine …") and exited 0, though nothing was 
 - **Settings.** Nothing is recorded as on for that harness, since nothing was enabled here.
 - **Unchanged.** `consume usage show`, `disable` and the implicit enabling on other commands.
 - **Evidence.** `EnablingWhereAnotherInstallationRecordsTest` in `tests/usage_hooks_e2e_test.py`.
+
+## D-561 — The local-checkout hint writes `candidate promote` as one full command
+
+Date: 2026-12-11. Follow-up to commit 4b91397 and B-308.
+
+`_LOCAL_CHECKOUT_WAY` named `aart-cli maintain candidate promote` without its required arguments, so
+`EveryVisibleCommandMentionTest` (every backticked command must parse) refused it.
+
+- **Said.** `aart-cli maintain candidate promote --source REGISTRY --checkout DIR --source-alias ALIAS
+  --source-url URL --target-registry ALIAS --candidate SHA256`: the scan step's placeholders plus
+  `--candidate SHA256`. The test is not relaxed.
+- **Guide.** `docs/authoring/authoring-an-artifact-v1.md` says promote takes the same flags and
+  `--candidate SHA256`.
+- **Specification.** No amendment; it names the commands, not their arguments.
+- **Evidence.** `EveryVisibleCommandMentionTest` in `tests/source_remediation_test.py`.

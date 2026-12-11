@@ -1196,7 +1196,8 @@ _NAME_THE_ADOPTED = (
 _LOCAL_CHECKOUT_WAY = (
     "for a local checkout: `aart-cli maintain upstream scan --source REGISTRY --checkout DIR "
     "--source-alias ALIAS --source-url URL --target-registry ALIAS`, then "
-    "`aart-cli maintain candidate promote` with the same flags and `--candidate SHA256` "
+    "`aart-cli maintain candidate promote --source REGISTRY --checkout DIR "
+    "--source-alias ALIAS --source-url URL --target-registry ALIAS --candidate SHA256` "
     "(add `--yes` to write)"
 )
 
