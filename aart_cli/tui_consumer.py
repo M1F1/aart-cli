@@ -8,7 +8,6 @@ and the curses adapter stays as thin as a `getch`.
 
 from __future__ import annotations
 
-import os
 import threading
 import time
 from collections import Counter
@@ -3524,6 +3523,9 @@ class ConsumerScreens:
     usage: ArtifactUsageView | None = None
     #: Whether telemetry is on, where it sends, what waits and how it is counted (§213, D-514).
     telemetry: TelemetryView | None = None
+    #: How the edge says two spellings of a project directory are one (D-544): resolving a path
+    #: asks the filesystem, so the composition root hands it in. `str` compares them as written.
+    canonical_root: Callable[[str], str] = str
 
     def offered(self, key: str) -> MarketplaceEntry | None:
         return next((item for item in self.marketplace if item.key == key), None)
@@ -3565,7 +3567,7 @@ class ConsumerScreens:
         return tuple(
             key
             for key in sorted(configured | dependants)
-            if listed_in_environment(key, self.project_root, os.path.realpath)
+            if listed_in_environment(key, self.project_root, self.canonical_root)
         )
 
     def documentation_for(self, installation: str) -> str:
@@ -3828,6 +3830,7 @@ def screens_from(
     aart_cli_update: AartCliUpdate | None = None,
     usage: ArtifactUsageView | None = None,
     telemetry: TelemetryView | None = None,
+    canonical_root: Callable[[str], str] = str,
 ) -> ConsumerScreens:
     """The screens for one assembled machine, plus whatever the current flow is holding.
 
@@ -3910,6 +3913,7 @@ def screens_from(
         aart_cli_update,
         usage,
         telemetry,
+        canonical_root,
     )
 
 

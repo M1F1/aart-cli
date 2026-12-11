@@ -1399,6 +1399,7 @@ class LocalConsumerActions:
                 author_report=self._author_report,
                 install_scope_offers=install_scope_offers,
                 project_root=self._context.host.project_root,
+                canonical_root=os.path.realpath,
                 aart_cli_update=self._context.offers.aart_cli_update,
                 usage=self._usage(),
                 telemetry=self._telemetry(),

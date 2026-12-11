@@ -13873,6 +13873,10 @@ they said `set` and the TUI edit only a stored value.
   `canonical`, passed from the TUI edge as `os.path.realpath` (D-544), so `/var/...` and
   `/private/var/...` are one project. Evidence:
   `RootRuleTest.test_this_environment_keeps_what_names_no_owner_and_follows_the_edge_spelling`.
+- **Amendment (where 22/22a resolve).** `tui_consumer.py` no longer imports `os` (INV-064,
+  `tui_boundary_test`): the composition root (`LocalConsumerActions.source`) hands
+  `os.path.realpath` in as `ConsumerScreens.canonical_root`. Evidence:
+  `ProjectSelectionTest.test_the_composed_screens_take_a_symlinked_spelling_as_the_same_project`.
 
 ## D-552 — An installation without a configuration file says so, and names an install over it
 

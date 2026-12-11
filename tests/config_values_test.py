@@ -19,6 +19,7 @@ import shlex
 import subprocess
 import tempfile
 import unittest
+from dataclasses import replace
 from unittest import mock
 
 from aart_cli import __version__, cli
@@ -993,6 +994,26 @@ class ProjectSelectionTest(unittest.TestCase):
             roots = {key.split("#")[-1] for key in screens.user_input_artifacts()}
             self.assertEqual(roots, {str(env.project), str(env.home)})
             self.assertNotIn(str(other), roots)
+
+    def test_the_composed_screens_take_a_symlinked_spelling_as_the_same_project(self) -> None:
+        from aart_cli.tui import _canonical_consumer_actions
+
+        with _environment(authored=AUTHORED_M365) as env:
+            self._two_projects(env)
+            link = env.root / "link"
+            link.symlink_to(env.project)
+            with mock.patch.dict(os.environ, env.xdg, clear=False):
+                composed = _canonical_consumer_actions(
+                    project=str(env.project),
+                    user_home=str(env.home),
+                    today=datetime.date(2026, 12, 11),
+                    credential_providers=(),
+                    credential_entry=(),
+                )
+            # The edge hands the screens the resolver, so the other spelling lists the same rows.
+            screens = replace(composed.value.source().screens, project_root=str(link))
+            roots = {key.split("#")[-1] for key in screens.user_input_artifacts()}
+            self.assertEqual(roots, {str(env.project)})
 
     def test_a_symlinked_spelling_selects_the_same_project(self) -> None:
         with _environment(authored=AUTHORED_M365) as env:
