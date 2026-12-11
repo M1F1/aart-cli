@@ -4,6 +4,41 @@ This file is a chronological evidence log, newest first. Earlier VERIFIED states
 contract tested then. Current obligations are in `NEXT.md`, `plan.json` and
 `INVARIANT_TRACEABILITY.md`; earlier sharing/path allowances are superseded by §169/D-332–D-335.
 
+**2026-12-11, B-299 (D-553, D-552 amended): an install over a 0.34 installation is enough.**
+Registration arguments are observed and compared, so a stale harness entry is rewritten;
+`consume inputs set` and `list` name `consume install` over the installation instead of uninstall
+then install. Evidence: `tests/config_values_test.py`, `tests/reconciliation_test.py`,
+`tests/installation_verification_test.py`.
+
+**2026-12-11, B-298 (D-552): an installation without a configuration file says so and how to fix it.**
+`consume inputs set` gives that reason and `list` shows the declared inputs; both name uninstall
+then install, because an update leaves a server that does not start (B-299, open). Evidence:
+`tests/config_values_test.py`.
+
+**2026-12-10, CONFIG-VALUES part 3 (§172.4, D-547): config values can be changed from every screen that shows them before installing.**
+`[e] Edit values` on 07 as a summary, Ready, the Default path and 16 opens the form on the plan's
+values; Continue prepares the plan again with the new answers, Esc leaves it unchanged. Evidence:
+`tests/config_values_tui_test.py`; the real-install e2e modules fail here on `ensurepip` (B-297).
+
+**2026-12-11, B-291 (D-550): every declared config input can be set after install.**
+`consume inputs set` and 22/22a accept an input left empty; the launcher reads every declared
+input and does not pass an empty optional one; a configuration edit rewrites an older launcher.
+Evidence: `tests/config_values_test.py`, `tests/config_values_tui_test.py`.
+
+**2026-12-10, CONFIG-VALUES part 2 (§172.4, D-546): screen 07 says what each value is and draws choices as options.**
+Form and summary mark default, changed and empty values; `choices` are option rows; `[d]` resets;
+Continue accepts untouched defaults. An input that stored nothing is said `(default)`, and
+`consume inputs list` lists every declared input (B-291 narrowed to setting one). Evidence:
+`tests/config_values_tui_test.py`.
+
+**2026-12-10, CONFIG-VALUES part 1 (§220, D-545, INV-346): configuration values may be chosen from options, and the CLI says what each is.**
+Manifests may declare `choices` and `help.empty_means` (needs 0.35; the unknown-field refusal now
+says so). One check refuses an outside value in install answers, `consume inputs set` and the TUI
+draft; multiple choices are stored in manifest order. `consume install`/`update` and `consume
+inputs list` mark defaults, changes and empty values, in text and JSON. TUI display and editing are
+parts 2 and 3. Evidence: `tests/config_values_test.py`; making normalization a no-op turns five of
+its tests red.
+
 **2026-12-10, ARTIFACT-ACCOUNT findings (D-541, D-542, B-287): no empty folders after uninstall; a shared sign-in is said.**
 From the m365-mcp enterprise test. Uninstall now removes the `aart-cli/<kind>/<alias>/` and
 `aart-cli/` directories it leaves empty (a defect present on 0.33 for every artifact, D-541); the

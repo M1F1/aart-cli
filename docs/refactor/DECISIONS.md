@@ -13649,3 +13649,280 @@ nothing about sharing a sign-in with the first, so a person learned of it only w
   `tests/artifact_account_e2e_test.py` (install review, text and `--yes`; setup review, text and
   `--yes`; a first install and a reinstall say nothing and run no `status`; an artifact without an
   account never gets the field). Targeted mutations S1 to S7 killed.
+
+## D-543 — A view of one root holds only the installations installed at that root
+
+- **Defect.** `_targets_scope_and_profile` compared only scope and harness for an
+  `InstallationReceipt`, so `read_installed_inspections(..., harness_root=B, scope=PROJECT)` held
+  every project's installation. `consume uninstall --project B` removed, planned a sign-out for and
+  reported project A as well; `status`, `update` and `doctor --repair` read the same set.
+- **Decision.** For an `InstallationReceipt` the receipt's owner decides: the installation is in the
+  view only when `owner.scope` is the requested scope and `owner.root` the requested root (the
+  project directory, or the home for user scope). The rule is the pure `owner_in_view` in
+  `domain/installation_owner.py`; a receipt with no owner is in no root-scoped view. Older
+  `deliveries`/`merges` receipts already compared destinations under the root and are unchanged.
+- **Sign-in (§219 / D-540).** Uninstall of B now sees A as another installation of the artifact, so
+  the sign-in is kept and the review says "Sign-in kept for ... project B: ... project A may use it
+  and stays installed". A sole installation is still signed out.
+- **Review.** Each removal line names the installation (harness, scope, project) through
+  `describe_installation`; the JSON items gain an `installation` key beside `key`.
+- **Doctor (amended by D-549).** The report read no scope and measured every installation under the project root. It
+  now reads the requested scope and root as `status` does, so user-scope installations are listed
+  by `doctor --scope user`, as `doctor --repair` already behaved.
+- **Evidence.** `tests/installation_scope_isolation_test.py`; disabling the owner check turns six of
+  its eight tests red.
+
+## D-544 — A symlinked spelling of a project is the same project
+
+- **Defect.** D-543's `owner_in_view` compared `owner.root == root` as strings, and `--project`
+  was made absolute with `os.path.abspath`, which keeps symlinks, so `/tmp/x/A` and
+  `/private/tmp/x/A` were two projects.
+- **Decision.** `owner_in_view` stays pure and string-comparing. The edge resolves: the view reader
+  (`_targets_scope_and_profile`) applies `os.path.realpath` to both the requested root and the
+  receipt's owner root before comparing, and the session-ownership check in `consumer_actions`
+  does the same.
+- **Stored root.** New installations store the resolved root. The exception is a directory that
+  already has receipts under another spelling: it keeps that one. `project_root_for`
+  (`io/project_root.py`, over the pure `recorded_spelling`) is how `resolved_paths`, the consumer
+  runtime and the TUI read the project root. A root is part of installation identity and of every
+  recorded destination, so acting on an old receipt under the resolved root made `update` fail
+  with "a previous version was named for ..., which is not being installed". Where both spellings
+  are recorded, the resolved one wins (B-290). The home for user scope is unchanged.
+- **Existing receipts are not rewritten.**
+- **Evidence.** `tests/installation_scope_isolation_test.py`: install through the link or the
+  real path, then status, doctor and uninstall through the other, with a second project kept
+  apart; and a receipt that kept the link spelling, with status, update, doctor and uninstall
+  through either path.
+
+## D-545 — Configuration values declare options and what empty means, and the CLI says what each is
+
+§220, INV-346 (approved plan of 2026-12-10, Michał; part 1 of 3).
+
+- **Real fields, no `x-`.** `choices` and `help.empty_means` change what is accepted and stored, so
+  they are fields. aart-cli 0.34 and older refuse a manifest using them; adopting them needs 0.35.
+  Every author-manifest unknown-field refusal now ends `(it may need a newer aart-cli than
+  <running version>)`. The authoring guide says both.
+- **One rule slot.** `ConfigInput.rule` is `validation` or `choices`, never both, and
+  `validate_config_value` takes either, so binding, retained values, configuration edit and the
+  TUI draft check options where they already checked validation. `normalize_config_value` runs
+  where a value becomes stored: command-line answers, answers copied to installations, retained
+  values and configuration edits.
+- **The refusal names the value.** An options refusal quotes the offending value, as the plan
+  asks, unlike a `validation` refusal in a configuration edit. It has passed the credential-shape
+  check first.
+- **`help.label`** may be left out when `empty_means` is declared (the plan's own example has no
+  label); the input id is used. Other `help` blocks still require it.
+- **Unchanged digests.** `choices` and `empty_means` enter `input_to_data` only when declared.
+- **Where values are said.** `consume install`/`update` gain a `Configuration:` block and a
+  `configuration` array in the review and result (per artifact; per installation only where
+  installations differ), because the plan view's `inputs` merge artifacts by input id and the
+  result carried no values. `review.inputs` also gains `is_default` and `empty_means`.
+  `consume inputs list` reads the declarations from each installation's approved object and also
+  lists empty inputs that declare `empty_means`, without a `set` command (B-291).
+- **Skeleton.** `author init` names the new fields in a fourth example input.
+- **Not done.** TUI display (part 2) and TUI editing after review (part 3).
+- **Evidence.** `tests/config_values_test.py`.
+
+## D-546 — Screen 07 says what each value is, draws choices as options, and Continue takes defaults
+
+§172.4, §220 (approved plan of 2026-12-10, Michał; part 2 of 3).
+
+- **Continue takes untouched defaults** (maintainer). A field is `answered` when Enter accepted it,
+  or when it is untouched and equals its default. Continue marks those accepted
+  (`InstallationConfigDraft.submit`). `answers` stays what was accepted: a preparation made before
+  the form is on screen sends `answers`, and sending defaults there made the plan complete, so the
+  form never opened.
+- **`d` and typing.** Text fields take every printable key, so a bare `d` binding would make a
+  value holding a `d` untypable once it differed from the default. While a text field is being
+  typed into (`typed_row`), `d` is text; after the cursor moves it resets. On an option row it
+  always resets. The legend shows `[d]` exactly when it would reset.
+- **A single choice with nothing selected** blocks Continue even when optional, because it is
+  never left without an option. Set later passes it, so nothing blocks the install.
+- **Toggling is an edit**, as typing is: Enter accepts it, even when the result equals the
+  default. `[d]` makes the field untouched again.
+- **Row order.** The cursor now walks the fields in the order they are drawn (required first); it
+  walked them in input-id order.
+- **Part 1 fixes.** `is_default_value` treats no stored value as the default. `consume inputs
+  list` lists installations by declared inputs too, so one that stored nothing is no longer
+  missing; `set` selects from the same list and says it holds no value.
+- **Evidence.** `tests/config_values_tui_test.py`.
+
+## D-547 — `[e] Edit values` changes config values from every screen that shows them before installing
+
+§161.5 07, §172.4, §173.7 (approved plan of 2026-12-10, Michał, including 16; part 3 of 3).
+
+- **One key, one form.** On 07 as a summary, Ready, the Default path's screens that show the values,
+  and 16, once a plan was reviewed and holds a `kind: config` input, `[e] Edit values` opens the
+  form of 05 -> 07 filled with the plan's values. Reuses D-545/D-546's marks, toggles, `[d]` and
+  Continue accepting untouched defaults.
+- **The plan's values come with the plan.** The adapter projects them from the prepared
+  installation (`_plan_values`) and sends them on `ACTION_PREPARED` as `edit_draft`; the state
+  keeps them as `edit_draft`. `[e]` is a pure reducer step over that state, and the adapter keeps
+  the config views for the held plan so the form still draws after later redraws of the same plan.
+- **Continue is the existing branch.** It clears `review_digest`, `semantic_identity` and
+  `selection_identity` and sends `PREPARE_ACTION` with `config_answers`; no special case when
+  nothing changed. From Ready, the form is 07 pushed on the history (not navigated, which would
+  rewind past Ready), so Esc returns to Ready; on 07 and 16 Esc closes the form in place. Esc
+  restores the plan's values and touches nothing else, so the old plan stays valid.
+- **Not done.** Credentials keep their provider's moment. `[e]` is not on 07b, which shows no
+  config value.
+- **Evidence.** `tests/config_values_tui_test.py` (`EditValuesTest`, `EditValuesInstallTest`). The
+  real-install e2e modules could not run here: creating a Python environment fails in this sandbox
+  (`ensurepip`), which is unrelated to the change (B-297).
+
+## D-548 — The form `[e]` opens gets its rows from the shell, and an optional empty field has no problem
+
+§161.5 07, §172.4, §220 (fix after D-547; extends D-547, which stays as written).
+
+- **Rows.** `_edit_values` empties `rows` and, on 07 and 16, emits no `LOAD_SCREEN`, so nothing
+  gave the form its rows (no `>`, dead keys, a legend without Continue or `[d]`). Esc closing the
+  form in place had the same gap. `run_consumer_shell` now reloads the rows after `EDIT_VALUES`
+  and `BACK`, as it does after a search; `_set_rows` puts the cursor on the first field as for
+  05 -> 07. Ready already emitted `LOAD_SCREEN`. The reducer tests passed because they set the
+  rows themselves; `EditValuesInTheTerminalTest` drives `run_consumer_shell` with a scripted
+  terminal over 07, Ready and 16.
+- **Optional empty.** `InstallationConfigField.problem` is `None` for an optional field with no
+  value (not an unchosen single choice): empty means what `empty_means` says, or that the
+  artifact's default applies. A required field without value or default keeps "a value is
+  needed" and blocks Continue. The summary and 16 draw through the same field, so they follow.
+- **Evidence.** `tests/config_values_tui_test.py` (`EditValuesInTheTerminalTest`,
+  `OptionalEmptyTest`).
+
+## D-549 — Doctor is environment-wide: this project's installations and every user-scope one
+
+- **Defect.** D-543 made `doctor` read the requested scope and root. `Request.scope` defaults to
+  `project`, so a plain `aart-cli doctor` dropped every user-scope installation: one project and
+  one user installation reported `{'ready': 1}`, and user-scope OpenCode entries in a settings file
+  the harness does not read were not seen.
+- **Decision (amends D-543's Doctor paragraph).** Doctor is the environment-wide inspection
+  (§161.11, §169.3). Without `--scope` it holds this project's project-scope installations,
+  measured under this project's root, and every user-scope installation, measured under the home.
+  Another project's project-scope installation is still not held: that was D-543's point.
+- **Rule.** `environment_roots` and `owner_in_environment` in `domain/installation_owner.py`: one
+  `owner_in_view` per scope root; a receipt with no owner is in no view. The reader takes them as
+  `environment=` and measures each installation under its own owner's root.
+- **`--scope`.** The doctor help said "target Project or User configuration/state (default:
+  project)"; §161.11 and §169.3 say nothing more. An explicit `--scope` keeps that meaning and
+  narrows the report to that scope (`--scope user` is the user installations only, as D-543 made
+  it). `doctor` now has no parser default for it (`Request.scope_given`), so "not given" is told
+  from "project"; `--repair` still reads `scope` as before, defaulting to project.
+- **Evidence.** `tests/environment_view_test.py`; `tests/doctor_command_e2e_test.py`
+  (environment-wide and explicit-scope); `tests/installation_scope_isolation_test.py` unchanged.
+
+## D-550 — Every declared config input can be set later, and the launcher passes every one
+
+§172.4, §220, §97 (B-291; asked by Michał before the release, 2026-12-11). Amends D-545/D-546 where
+they said `set` and the TUI edit only a stored value.
+
+- **Defect.** An optional input left empty (`send-chats`, `send-prefix`) was not in the file, so
+  `consume inputs set` refused it, 22a did not list it, and the launcher had no line for it.
+- **Install.** An artifact declaring any `kind: config` input always has its configuration file and
+  names the harness in its registration, even with nothing stored. `generate_launcher` takes the
+  artifact's `declared` inputs and reads all of them; without `declared` it uses the bound inputs.
+- **One rule for empty.** A required input without a value stops the start (as before). An optional
+  input that is empty or absent is **not passed**: the environment variable stays unset and a CLI
+  argument is left out, so the server's own default applies. Optional arguments are put in front of
+  the forwarded arguments with `set --`.
+- **Set later.** `plan_configuration_edit` no longer needs the input in the file; the caller has
+  checked it is declared. Validation, options and normalization are those of install. An empty
+  value for an optional input removes its line (clearing); for a required one it is refused.
+  Reviews say `(empty) → value` (`_held`; `inputs set` prints `from: (empty)`, JSON `from` null).
+- **Launchers made before the fix.** The configuration edit owns the launcher: when the installed
+  launcher does not read the input, the launcher this aart-cli generates from the receipt and the
+  retained approved description (`regenerate_launcher`) replaces it in the same reviewed change.
+  `doctor --repair` could not do it (a repair offers no launcher content), so it is not what the
+  person is told. The JSON review gains `launcher_rewritten`. Not done: an installation with no
+  configuration file at all (0.34 wrote none when nothing was stored) cannot gain one by an edit;
+  it needs an update (B-298).
+- **TUI.** `ConfigurationFileView.marks` (default and `empty_means` per declared input), filled by
+  `with_declared_inputs` from the retained description, makes 22/22a list every declared input
+  with `inputs list`'s marks. `unstored_inputs` is gone: every declared input is listed alike.
+- **Evidence.** `tests/config_values_test.py` (`SetLaterTest`, `EditPlanTest`),
+  `tests/config_values_tui_test.py` (`SetLaterInTheTuiTest`).
+
+## D-551 — `consume inputs` names an installation by its root too
+
+§198 (found by hand with m365-mcp in three projects; narrows B-288).
+
+- **Defect.** `_one_installation` built `InstallationSelector(coordinate, harness, scope)` and
+  `select_installations` never compared the root, so `--project` and the current directory selected
+  nothing: with an artifact in several projects `set` and `set-credential` refused with the very
+  flags that were given, and `list` showed every project's installations.
+- **Rule.** `InstallationSelector.roots` (scope, root pairs) and the pure `in_roots`, next to
+  `select_installations`. The edge passes `os.path.realpath` as the comparison, as D-544 does, so a
+  symlinked spelling is the same project. Roots: this project (`--project`, else the current
+  directory) for project scope, the home for user scope (`environment_roots`, D-549). A key with no
+  owner is in no view.
+- **No `--scope`.** Candidates are this project's installations and the user-scope ones. One match
+  is used; several are refused with lines whose flags, run as given, pick exactly one
+  (`--scope user`, or `--scope project --project ROOT`).
+- **`list`.** §198 and the help promised "each installation" and `--project`, never the whole
+  machine, so it is narrowed the same way and `--scope` narrows further; no whole-machine flag.
+  Help text updated.
+- **TUI 22/22a.** They did list other projects' installations (`user_input_artifacts` took every
+  configuration). It now keeps this project's and the user's (`in_this_environment`), as Installed
+  does by default (§210); an empty project root leaves nothing out.
+- **Evidence.** `tests/config_values_test.py` (`ProjectSelectionTest`, `RootRuleTest`).
+- **Amendment (22/22a filter).** Four `CredentialActionShellE2ETest` tests failed because their
+  receipt (`consumer_session_test.receipt()`) records no owner, so its key is a bare coordinate
+  with no scope, and `in_this_environment` kept only user and project keys: 22/22a listed nothing.
+  The fixture is right (a record that names no owner cannot be placed, and `reached_from`, §210,
+  never hides it), so the filter changed and the tests did not. 22/22a now use the pure
+  `listed_in_environment`: what `in_this_environment` keeps, plus a key with no owner.
+  `in_this_environment` and `in_roots` still leave such a key out. `in_this_environment` also takes
+  `canonical`, passed from the TUI edge as `os.path.realpath` (D-544), so `/var/...` and
+  `/private/var/...` are one project. Evidence:
+  `RootRuleTest.test_this_environment_keeps_what_names_no_owner_and_follows_the_edge_spelling`.
+- **Amendment (where 22/22a resolve).** `tui_consumer.py` no longer imports `os` (INV-064,
+  `tui_boundary_test`): the composition root (`LocalConsumerActions.source`) hands
+  `os.path.realpath` in as `ConsumerScreens.canonical_root`. Evidence:
+  `ProjectSelectionTest.test_the_composed_screens_take_a_symlinked_spelling_as_the_same_project`.
+
+## D-552 — An installation without a configuration file says so, and names an install over it
+
+§220, §172.4 (B-298 narrowed; amends D-550's "it needs an update").
+
+**Amended 2026-12-11.** First written as "names uninstall then install". Its premise, that 0.34
+registered such an installation without the harness argument, was wrong for the artifact it was
+found with. The test fixture had removed the argument by hand, an instruction of the maintainer's
+that was mistaken. Checked by hand with the released 0.34.0 wheel and m365-mcp: the registration
+carries the argument, an install over it writes `config/`, keeps the registrations, and `set` then
+works. So the way out is the install over, and nobody is told to uninstall, which deletes the
+installation's credentials (§208) for nothing. 0.34 left the argument out only for an artifact that
+forwards no arguments (§219; m365-mcp does, having an `account`); D-553 heals those.
+
+- **Defect.** For an installation 0.34 made with nothing stored, `consume inputs set` said the
+  artifact has no such input, and `list` printed only the header.
+- **Rule.** The pure `installation_inputs` takes the declared config inputs: declared and no
+  configuration file is `unfiled`, each input holding nothing. `set` refuses a declared input with
+  that reason; an undeclared one keeps the old message. `list` shows the inputs with their marks,
+  one line with the way out, and in JSON `reinstall` (the command), with `command` and `path` null.
+- **The way out** (`reinstall_command`): `consume install` over it, with that installation's
+  harness, scope and project. An update to a newer version, when there is one, works as well.
+- **TUI.** Not changed (B-298).
+- **Evidence.** `tests/config_values_test.py` (`NoConfigurationFileTest`, `ReinstallRuleTest`).
+
+## D-553 — A registration is its command and its arguments
+
+§219, §220 (B-299; amends D-552).
+
+- **Defect.** Observation compared a harness entry's command only. The launcher's path does not
+  change when the launcher starts to need its harness argument, so an install over or an update
+  rewrote the launcher and kept the argument-free entry. The command succeeded and the server then
+  exited 76.
+- **Which releases.** Checked by `git grep` over the tags v0.1.0 to v0.34.0: every release writes
+  the argument under the same condition as the launcher's check (a stored config value; from 0.34.0
+  also a forwarding launcher), so no release wrote the mismatch at install. v0.14.0 and v0.34.0
+  compare the command only, so an update there to a version that adds an artifact's first config
+  value would keep the old entry (read from the code, not run on a release). With D-550 the same
+  happens on this build to a 0.34 installation of a non-forwarding artifact with nothing stored.
+- **Rule.** `registered_arguments(target, entry)` reads the arguments in each harness's spelling;
+  `InstallationObservation.starts_as` compares command and arguments, and both
+  `verify_installation` and `current_state_from_observation` use it. An entry whose arguments
+  differ or cannot be read is `harness-points-elsewhere` / divergent, so install, update and
+  repair rewrite it.
+- **Consequence.** Arguments added to an aart-cli entry by hand now read as drift, as a changed
+  command already did.
+- **Evidence.** `tests/config_values_test.py` (`NoConfigurationFileTest`,
+  `RegistrationArgumentsHealTest`), `tests/reconciliation_test.py`,
+  `tests/installation_verification_test.py`, `tests/harness_registration_roundtrip_test.py`.

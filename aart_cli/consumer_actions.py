@@ -127,6 +127,7 @@ from aart_cli.application.maintainer_views import (
     project_source_sync_result,
     project_source_sync_review,
 )
+from aart_cli.application.runtime_projection import launcher_reads, regenerate_launcher
 from aart_cli.application.telemetry_settings import TelemetryView
 from aart_cli.application.usage_recording import ArtifactUsageView
 from aart_cli.authoring.check import AuthorCheckReport
@@ -163,6 +164,7 @@ from aart_cli.domain.inputs import (
     SecretProviderReference,
     is_skipped_value,
 )
+from aart_cli.domain.install_description import InstallDescription
 from aart_cli.domain.installation_owner import (
     InstallationOwner,
     credential_address,
@@ -170,7 +172,7 @@ from aart_cli.domain.installation_owner import (
     installation_key,
 )
 from aart_cli.domain.policies import EffectivePolicy
-from aart_cli.domain.python_runtime import PythonInstaller
+from aart_cli.domain.python_runtime import ArtifactEnvironment, PythonInstaller
 from aart_cli.domain.receipts import ArtifactReceipt, InstallationReceipt, InstalledRecord
 from aart_cli.domain.reconciliation import DesiredState
 from aart_cli.domain.result import Err, Ok, Result
@@ -535,6 +537,41 @@ def _per_artifact(views: tuple[InputView, ...], artifacts: dict[str, str]) -> tu
             seen.add(view.row)
         projected.append(view)
     return tuple(projected)
+
+
+def _plan_values(
+    prepared: PreparedConfiguredInstallation,
+) -> tuple[tuple[InputView, ...], InstallationConfigDraft]:
+    """The ordinary values a prepared plan holds, as the form draws and edits them (D-547).
+
+    One field per artifact and input, as 07 asks them (§172.4). A value the plan was given is
+    accepted as it stands; one it takes from the declared default is an untouched default, which
+    Continue accepts (D-546). Credentials are not here: they keep their provider's moment.
+    """
+
+    composition = prepared.draft.inputs
+    views = _per_artifact(
+        composition.views(),
+        {str(field.owner): artifact_answer_key(field.owner) for field in composition.fields},
+    )
+    config = tuple(item for item in views if isinstance(item, ConfigInputView))
+    order = {owner: index for index, owner in enumerate(dict.fromkeys(i.owner for i in config))}
+    # Within each artifact the required inputs come first (§187).
+    config = tuple(sorted(config, key=lambda item: (order[item.owner], not item.required)))
+    return config, InstallationConfigDraft(
+        tuple(
+            InstallationConfigField(
+                item.id,
+                item.current if item.current is not None else item.default or "",
+                item.validation,
+                accepted=item.current is not None,
+                owner=item.owner,
+                required=item.required,
+                default=item.default,
+            )
+            for item in config
+        )
+    )
 
 
 def _after_inputs(plan: ConsumerPlanView) -> ConsumerScreen:
@@ -948,6 +985,8 @@ class LocalConsumerActions:
         self._install_command: ConsumerUiCommand | None = None
         #: The plan 07b redraws after each choice; it says what is asked, never a value.
         self._pending_plan: ConsumerPlanView | None = None
+        #: The config values that plan holds, as the form `[e]` opens draws them (D-547).
+        self._plan_inputs: tuple[InputView, ...] = ()
         #: What each 07b row answers: the references it fills, what the artifact says about the
         #: credential, and the provider that will keep it. References and guidance only.
         self._secret_rows: dict[
@@ -1313,6 +1352,8 @@ class LocalConsumerActions:
     ) -> CanonicalScreenSource:
         """The screens for the machine as it currently stands, plus whatever a flow is holding."""
 
+        if not installation_inputs and plan is not None and plan is self._pending_plan:
+            installation_inputs = self._plan_inputs
         if promotion_commit is None and self._promotion_transaction is not None:
             promotion_commit = project_maintainer_registry_commit(
                 self._promotion_transaction,
@@ -1358,6 +1399,7 @@ class LocalConsumerActions:
                 author_report=self._author_report,
                 install_scope_offers=install_scope_offers,
                 project_root=self._context.host.project_root,
+                canonical_root=os.path.realpath,
                 aart_cli_update=self._context.offers.aart_cli_update,
                 usage=self._usage(),
                 telemetry=self._telemetry(),
@@ -2841,9 +2883,10 @@ class LocalConsumerActions:
                             # An update's form starts from what the installation holds (§38).
                             held.get((artifact, runtime_input.id.value), runtime_input.default)
                             or "",
-                            runtime_input.validation,
+                            runtime_input.rule,
                             owner=artifact,
                             required=runtime_input.required,
+                            default=runtime_input.default,
                         )
                         # Within each artifact the required inputs come first (§187).
                         for (artifact, _), runtime_input in sorted(
@@ -2957,6 +3000,8 @@ class LocalConsumerActions:
                 )
         self._pending_host = reviewed_host
         self._pending_plan = plan
+        plan_inputs, plan_values = _plan_values(reviewed)
+        self._plan_inputs = plan_inputs
         self._pending = _PendingInstall(
             reviewed,
             previous_receipts,
@@ -2973,6 +3018,7 @@ class LocalConsumerActions:
                 action=command.action,
                 pairs=pairs,
                 pair_scopes=pair_scopes,
+                edit_draft=plan_values,
                 semantic_identity=plan.semantic_identity,
                 selection_identity=plan.selection.semantic_identity,
                 review_digest=plan.review_digest,
@@ -3056,8 +3102,33 @@ class LocalConsumerActions:
             ),
         )
 
-    def _installed_inputs(self, record: InstalledRecord) -> Result[tuple[RuntimeInput, ...]]:
-        """Read an installed artifact's approved input declarations from its immutable object."""
+    def declared_config_inputs(self) -> dict[str, tuple[ConfigInput, ...]]:
+        """Each installation's declared configuration inputs, by installation key (§220).
+
+        What `consume inputs` needs to say what a held value is. An installation whose approved
+        object cannot be read is left out: its values are then shown without the comparison.
+        """
+
+        host = self._host()
+        inspected = read_installed_inspections(
+            state_root=host.state_root,
+            harness_root=host.harness_root,
+            credential_providers=self._context.credential_providers,
+            scope_roots=host.scope_roots,
+        )
+        if isinstance(inspected, Err):
+            return {}
+        declared: dict[str, tuple[ConfigInput, ...]] = {}
+        for item in inspected.value.inspections:
+            inputs = self._installed_inputs(item.record)
+            if isinstance(inputs, Ok):
+                declared[item.installation] = tuple(
+                    entry for entry in inputs.value if isinstance(entry, ConfigInput)
+                )
+        return declared
+
+    def _installed_description(self, record: InstalledRecord) -> Result[InstallDescription]:
+        """Read an installed artifact's approved description from its immutable object."""
 
         receipt = record.receipt
         if not isinstance(receipt, InstallationReceipt) or receipt.object_digest is None:
@@ -3087,7 +3158,12 @@ class LocalConsumerActions:
                     ),
                 )
             )
-        described = read_package_description(loaded.value.candidate.entries)
+        return read_package_description(loaded.value.candidate.entries)
+
+    def _installed_inputs(self, record: InstalledRecord) -> Result[tuple[RuntimeInput, ...]]:
+        """An installed artifact's approved input declarations, from its immutable object."""
+
+        described = self._installed_description(record)
         if isinstance(described, Err):
             return described
         return Ok(described.value.inputs)
@@ -3106,12 +3182,12 @@ class LocalConsumerActions:
             input_id = InputId(identifier)
         except ValueError:
             return self._declined(command, _lines("the chosen configuration input is invalid"))
-        declarations = self._installed_inputs(inspected.value[0].record)
-        if isinstance(declarations, Err):
-            return self._declined(command, _refusal(declarations.diagnostics))
+        description = self._installed_description(inspected.value[0].record)
+        if isinstance(description, Err):
+            return self._declined(command, _refusal(description.diagnostics))
         declared = tuple(
             item
-            for item in declarations.value
+            for item in description.value.inputs
             if isinstance(item, ConfigInput) and item.id == input_id
         )
         if len(declared) != 1:
@@ -3125,7 +3201,9 @@ class LocalConsumerActions:
             harnesses=command.targets,
             value=value,
             policy=self._context.policy,
-            validation=declared[0].validation,
+            validation=declared[0].rule,
+            required=declared[0].required,
+            launcher=self._launcher_reading(inspected.value[0], description.value, input_id),
         )
         if isinstance(prepared, Err):
             return self._declined(command, _refusal(prepared.diagnostics))
@@ -3143,6 +3221,37 @@ class LocalConsumerActions:
                 review_digest=str(prepared.value.review_digest),
             ),
         )
+
+    def _launcher_reading(
+        self, inspection: InstalledInspection, description: InstallDescription, input_id: InputId
+    ) -> Callable[[str], bytes | None] | None:
+        """How a configuration edit gives a launcher that predates `input_id` the line it lacks.
+
+        The installed launcher is kept when it already reads the input. Otherwise the one this
+        aart-cli generates for the installation takes its place in the same reviewed change
+        (D-550), built from what the receipt records.
+        """
+
+        receipt = inspection.record.receipt
+        contract = description.contract
+        if not isinstance(receipt, InstallationReceipt) or contract is None:
+            return None
+
+        def rewrite(current: str) -> bytes | None:
+            if launcher_reads(current, input_id):
+                return None
+            regenerated = regenerate_launcher(
+                ArtifactEnvironment(receipt.artifact, receipt.root),
+                contract,
+                description.inputs,
+                receipt.credentials,
+                resolvers=self._context.credential_providers,  # type: ignore[arg-type]
+            )
+            if isinstance(regenerated, Err):
+                return None
+            return regenerated.value.content.encode("utf-8")
+
+        return rewrite
 
     def _prepare_uninstall(self, command: ConsumerUiCommand) -> ConsumerActionUpdate:
         targets = self._targets(command)
@@ -3251,7 +3360,7 @@ class LocalConsumerActions:
             item
             for item in coordinates
             if (owner := by_installation[item].record.receipt.owner) is not None
-            and owner.root != host.root_for(owner.scope)
+            and os.path.realpath(owner.root) != os.path.realpath(host.root_for(owner.scope))
         )
         if elsewhere:
             roots = sorted(

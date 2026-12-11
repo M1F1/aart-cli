@@ -21,6 +21,7 @@ from aart_cli.domain.harness import (
     MCP_TARGETS,
     McpEntryShape,
     McpRegistration,
+    registered_arguments,
     registered_command,
     registration_entry,
 )
@@ -64,6 +65,24 @@ class RegistrationRoundTripTest(unittest.TestCase):
         else:
             self.assertEqual(command, entry["command"])
             self.assertEqual(list(arguments), list(entry.get("args", ())))
+
+    @given(target=st.sampled_from(_TARGETS), command=_COMMANDS, arguments=_ARGUMENTS)
+    def test_every_harness_reads_back_the_arguments_it_was_written(
+        self, target, command, arguments
+    ):
+        entry = registration_entry(McpRegistration(target, "probe", command, arguments))
+
+        self.assertEqual(arguments, registered_arguments(target, entry))
+
+    def test_arguments_that_are_not_strings_cannot_be_read(self) -> None:
+        for target in _TARGETS:
+            wrong = (
+                {"command": ["/opt/server", 1], "type": "local"}
+                if target.entry_shape is McpEntryShape.TYPED_COMMAND_VECTOR
+                else {"command": "/opt/server", "args": "claude"}
+            )
+            self.assertIsNone(registered_arguments(target, wrong), target.harness)
+            self.assertIsNone(registered_arguments(target, None), target.harness)
 
     def test_an_entry_that_is_not_the_shape_this_harness_writes_reads_as_nothing(self) -> None:
         """A file somebody hand-edited into another harness's spelling is drift, not a launcher."""

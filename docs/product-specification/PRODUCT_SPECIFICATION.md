@@ -8854,6 +8854,13 @@ and secure prompts, including four separate input sets when four harnesses are s
 for one operation: §172.3 and §172.5 ask once per artifact and write a separate copy for each of
 its new installations.
 
+**Amended 2026-12-10 by D-546 (§220):** the form and the summary say what each value is, and an
+input with `choices` is drawn as its options. §172.4 describes the rows.
+
+**Amended 2026-12-10 by D-547:** 07 is no longer only a summary once a plan was reviewed. Where it
+shows the plan's configuration values, its legend offers `[e] Edit values`, which opens the same
+form with the values the plan holds; §172.4 says what Continue and Esc then do.
+
 ### 08 Remediation — folded into 09
 
 There is no separate Remediation screen. The material changes aart-cli will make to satisfy the
@@ -11078,6 +11085,45 @@ artifact or from an existing installation that is a different owner. There is no
 and later operations never propagate a value. Defaults declared by the artifact are pre-filled as
 before. An input left at its declared default is an answer, not a skip.
 
+**Amended 2026-12-10 by D-546.** The rows of 07, and of the same form on 16:
+
+- **What a value is**, in §220's words, on the form and on the summary:
+  `organizations (default)`; `contoso.com (changed, default: organizations)`;
+  `(empty: <empty_means>)` where it is empty and the artifact says what that means. A value with
+  neither is shown in brackets, `[value]` or `[]`, as before. On the summary an input nobody
+  answered shows its default as `(default)`.
+- **Continue** accepts every field the person did not touch and whose value is its default. A
+  touched value, or a kept one that is not the default, is accepted by Enter. A required field with
+  no value and no default blocks, and so does a value with a problem. A default is not sent as an
+  answer before the form is submitted.
+- **Reset to default.** On a changed field that has a default, `[d] Reset to default` restores it,
+  and the field is untouched again. While a text field is being typed into, `d` is a letter of the
+  value; the key is offered once the cursor has left the field and come back.
+- **Choices.** An input with `choices` has its label and value on one line and one row per option
+  under it, in manifest order: `[x]`/`[ ]` when `multiple`, `(•)`/`( )` when not. Up and Down move
+  between options as between rows; Space toggles or selects; Enter accepts the field and goes past
+  its options. Nothing can be typed into it. The value is the chosen options in manifest order,
+  comma-joined. A single choice is never cleared, and one with nothing selected blocks Continue,
+  an optional one too; Set later still passes it.
+
+Credentials are unchanged.
+
+**Amended 2026-12-10 by D-547.** 07 is a summary of the plan only until the person asks to change
+a value; it is not read-only after the review.
+
+- **`[e] Edit values`** is in the legend of every screen that shows the plan's configuration values
+  before installing: 07 as a summary, Ready, and on the Default path (§173.7) the same screens, and
+  16 for an update. It is not offered while the form is open, before a plan exists, or when the
+  artifact has no `kind: config` input. Credentials keep their provider's moment and are not in it.
+- **The form** is the one 05 -> 07 opens, filled with the values the plan holds: what was answered,
+  and an untouched default marked as in D-546. Opened from Ready, it is 07, and Esc returns to Ready.
+- **Continue** prepares the plan again with the answers, exactly as the form before review does:
+  the review digest, semantic identity and selection identity are cleared, the person sees the new
+  review, and installing writes the new values. Nothing is special-cased when nothing changed; the
+  plan is prepared again and its digest may come out the same. On 16 the update is prepared again.
+- **Esc** leaves the form without Continue. Nothing changes: the person is back where `[e]` was
+  pressed, with the plan and its review digest still valid.
+
 ## 172.5 07a Scope
 
 There is one row for each artifact and harness pair. The scopes offered for a pair are the ones
@@ -11233,6 +11279,10 @@ After choosing in the Marketplace and pressing Install, a person chooses the pat
   harness that can host it. The scope is the Settings default scope when offered, else the only
   offered one.
 - **Custom** is the §172 flow: 05, 07, 07a, 07b, Ready.
+
+**Amended 2026-12-10 by D-547:** on the Default path 07 is not read-only either. 07 as a summary and
+Ready offer `[e] Edit values` as in §172.4, and Continue prepares the Default plan again with the
+new answers.
 
 The choice is screen **05p Install Path**, between Install and 05, with Default first. It states
 what Default will use. When a Settings value cannot be applied to the selection, Default does
@@ -12119,7 +12169,9 @@ refines §161.8, §169.4 and §186, and leaves §186's install-time flags as the
   TUI's own.
 - **An installation is named, never guessed.** A command names an artifact as
   `ALIAS/KIND/NAME`, with or without `@VERSION`. `--harness` and `--scope` narrow it, and
-  `--project` names the project root. The artifact name must match whole, so `alias/mcp/git` never
+  `--project` names the project root (default: the current directory). Without `--scope`, the
+  candidates of every action are this project's installations and the user-scope ones, never another
+  project's (D-551). The artifact name must match whole, so `alias/mcp/git` never
   names `alias/mcp/github`.
 
   `set` and `set-credential` change exactly one installation (§169.3). When the name matches more
@@ -13281,3 +13333,89 @@ code of `status`, `login` or `logout` and its own words for it.
 **INV-345 — Only a sign-in nobody else uses is signed out of.** An uninstall runs `logout` for a
 removed installation exactly when no installation of the same artifact remains on the machine,
 before its files are removed; a failed `logout` is reported and does not undo or block the removal.
+
+# 220. A configuration value says what it is, and may be chosen from options
+
+Approved 2026-12-10, from installing m365-mcp: a default looked like something to fill in, an empty
+value had no words although the artifact gives it a meaning, and `tools` accepted two names nobody
+was told. This amends the author contract and the CLI. How screen 07 and 16's form draw these is
+in §172.4 (D-546); editing them after the review is not specified yet.
+
+- **Declared.** A `kind: config` input may declare `choices` and `help.empty_means`:
+
+  ```yaml
+  - id: tools
+    kind: config
+    default: teams-read
+    inject:
+      type: environment
+      variable: TOOLS
+    choices:
+      multiple: true
+      options:
+        - label: Read Teams chats
+          value: teams-read
+        - label: Send to chosen Teams chats
+          value: teams-send
+    help:
+      empty_means: "no tool group: the server offers no tools"
+  ```
+
+- **`choices`.** Only on `kind: config`, refused on `kind: secret`, and refused together with
+  `validation`: one input has one rule. `options` holds 1 to 32 items. Each `value` is non-empty,
+  one line, without a comma and unique; each `label` is one non-empty line. Neither may carry a
+  credential shape or a terminal control character. `multiple` is required and boolean: `true`, the
+  value is chosen options joined by commas; `false`, it is exactly one.
+- **`default`.** Made of options: one option when `multiple` is false, a comma-joined list of
+  distinct options when true.
+- **`help.empty_means`.** Optional, one line of at most 200 characters, only on `kind: config`. A
+  `help` that declares it needs no `label`; the input's id is then its label.
+- **Compatibility.** These are fields, not `x-` extensions. aart-cli 0.34 and older refuse a
+  manifest that uses them, so an artifact that adopts them needs 0.35. An unknown field is refused
+  with the running version: `... contains unknown field 'choices' (it may need a newer aart-cli
+  than VERSION)`. An artifact without the new fields parses, and digests, as before.
+- **One check everywhere.** `consume inputs set`, install and update answers, a kept value on
+  update and the TUI's form refuse a value outside the options the same way, naming the allowed
+  ones: `tools: "teams-write" is not one of teams-read, teams-send`. With `multiple`, a value typed
+  in another order, with spaces or repeats is stored as the chosen options in the manifest's order,
+  comma-joined, each once (`teams-send, teams-read` becomes `teams-read,teams-send`). An optional
+  input may still be left empty.
+- **Said by the CLI.** The review and the result of `consume install` and `consume update`, and
+  `consume inputs list`, say what each configuration value is: `organizations (default)`;
+  `contoso.com (changed, default: organizations)`; `(empty: <empty_means>)` where it holds nothing
+  and the artifact says what that means. Without `empty_means` an empty value is shown as before.
+  `AART_NOT_SET` is shown as it is. A value with options is shown comma-joined. In JSON each
+  configuration value gains `default` (a string or null) and `is_default`, and `empty_means` when
+  declared. Credentials are unchanged.
+- **Nothing stored is the default** (D-546). An input an installation holds no value for runs its
+  default: it is said `(default)` and its `is_default` is true, also where `current` is null.
+  `consume inputs list` lists every declared configuration input of an installation, including one
+  that stored none: the stored value, else the default marked `(default)`, else empty, with
+  `(empty: <empty_means>)` when declared and `(empty)` otherwise.
+- **Every declared input can be set later** (D-550, amends D-546's "`set` changes only a stored
+  value" and §172.4's edit of stored values). `consume inputs set`, and screens 22/22a, accept any
+  `kind: config` input the installation declares, whether or not it held a value at install, with
+  the validation, options and normalization it has at install. Screen 22a lists it with the marks
+  of `inputs list`; a review shows `(empty) → <value>`. Setting an optional input to empty clears
+  it: its line leaves the file and it means what `empty_means` says. A required input refuses
+  empty. An installation always has its configuration file when it declares a config input, even
+  holding nothing.
+- **The launcher passes every declared config input** (D-550, amends §97's launcher). It reads
+  every declared `kind: config` input from the starting harness's file, not only those that held a
+  value at install. A required input without a value stops the start; an optional input that is
+  empty or absent is **not passed at all** (the variable stays unset, the argument is left out),
+  so the server's own default applies. A configuration edit of an input an older launcher does
+  not read rewrites the launcher in the same reviewed change (the review says so, and the receipt's
+  launcher digest follows).
+- **An installation without a configuration file says so** (D-552). aart-cli 0.34 wrote none when
+  nothing was stored. `consume inputs set` refuses a declared input of such an installation for that
+  reason, and `consume inputs list` lists its declared inputs with their marks; both name the
+  command that makes them settable: an install over the installation (an update to a newer
+  version works as well). Neither asks for an uninstall, which would delete credentials (§208).
+- **A registration is its command and its arguments** (D-553). A harness entry that names the
+  right launcher and other arguments, the harness argument included, is drift: install, update and
+  repair rewrite it.
+
+**INV-346 — A value outside the declared options is never stored.** For an input that declares
+`choices`, every value aart-cli writes to a configuration file is made of those options, in the
+manifest's order and each once, or is the `AART_NOT_SET` placeholder.

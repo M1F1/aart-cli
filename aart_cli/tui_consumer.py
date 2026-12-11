@@ -28,6 +28,7 @@ from aart_cli.application.consumer_ui import (
     ADOPTION_NAME_ROW,
     COLLECTION_SAVE_ROW,
     CONFIG_CONTINUE_ROW,
+    CONFIG_OPTION_SEPARATOR,
     CONFIG_SET_LATER_ROW,
     ConsumerActionKind,
     ConsumerUiCommand,
@@ -128,6 +129,7 @@ from aart_cli.application.credentials_and_variables import (
     configuration_identifiers,
     credential_state,
     installation_inputs,
+    listed_in_environment,
 )
 from aart_cli.application.installed_setup import DeclaredArtifactSetup
 from aart_cli.application.maintainer_views import (
@@ -172,7 +174,7 @@ from aart_cli.application.usage_recording import (
 )
 from aart_cli.authoring.check import AuthorCheckReport
 from aart_cli.domain.artifact_usage import USAGE_HARNESSES
-from aart_cli.domain.inputs import SKIPPED_INPUT, is_skipped_value
+from aart_cli.domain.inputs import SKIPPED_INPUT, config_value_text, is_skipped_value
 from aart_cli.domain.installation_owner import describe_installation
 from aart_cli.domain.registry import RegistryContentMode
 from aart_cli.domain.result import Err, Ok, Result
@@ -516,7 +518,12 @@ def render_artifact_user_inputs(
         lines.append(f"{'>' if current_row == row else ' '} {identifier}")
         for file in configurations:
             value = next((value for name, value in file.values if name == identifier), None)
-            shown = "value unavailable" if value is None else value
+            mark = next((item for item in file.marks if item[0] == identifier), None)
+            if mark is not None and file.state not in {"missing", "unreadable"}:
+                # D-550: said as `consume inputs list` says it, an empty input too.
+                shown = config_value_text(value, mark[1], mark[2]) or "(empty)"
+            else:
+                shown = "value unavailable" if value is None else value
             lines.append(f"    {file.harness}: {shown} — {_human(file.state)}")
             if value is not None and is_skipped_value(value):
                 lines.append(f"      {PLACEHOLDER_WARNING}")
@@ -639,7 +646,7 @@ def configuration_value_status(
 
 
 def _held(value: str | None) -> str:
-    return "not set" if value is None else value
+    return "(empty)" if value is None else value
 
 
 def configuration_review_status(
@@ -2061,8 +2068,7 @@ def render_required_inputs(
                 )
             continue
         lines.append(item.label)
-        shown = item.current if item.current is not None else item.default
-        lines.append(f"  [{shown or ''}]")
+        lines.append(f"  {_shown_config_value(item.current, item.default, item.empty_means)}")
         if item.example:
             lines.append(f"  (e.g. {item.example})")
         if item.validation_hint:
@@ -2077,6 +2083,13 @@ def render_required_inputs(
                 )
             )
     return tuple(lines)
+
+
+def _shown_config_value(value: str | None, default: str | None, empty_means: str | None) -> str:
+    """A value in §220's words, as the CLI says it; in brackets where there is nothing to add."""
+
+    said = config_value_text(value, default, empty_means)
+    return f"[{value or ''}]" if said is None or said == value else said
 
 
 def render_installation_config_form(
@@ -2116,14 +2129,26 @@ def render_installation_config_form(
         label = field.id if view is None else view.label
         problem = field.problem
         shown = (
-            "<credential-shaped value refused>"
+            "[<credential-shaped value refused>]"
             if problem is not None and "credential" in problem
-            else field.value
+            else _shown_config_value(
+                field.value, field.default, None if view is None else view.empty_means
+            )
         )
         mark = ">" if current_row == field.row else " "
         accepted = "  accepted" if field.accepted and problem is None else ""
         optional = "" if field.required else ", optional"
-        lines.append(f"{mark} {label} ({field.id}{optional}): [{shown}]{accepted}")
+        lines.append(f"{mark} {label} ({field.id}{optional}): {shown}{accepted}")
+        if field.choices is not None:
+            # §220: one row per option, in the manifest's order.
+            chosen = field.choices.parts(field.value) if field.value else ()
+            for option, row in zip(field.choices.options, field.rows, strict=True):
+                picked = option.value in chosen
+                if field.choices.multiple:
+                    box = "[x]" if picked else "[ ]"
+                else:
+                    box = "(•)" if picked else "( )"
+                lines.append(f"{'>' if current_row == row else ' '}   {box} {option.label}")
         if view is not None and view.example:
             lines.append(f"    (e.g. {view.example})")
         if problem is not None:
@@ -2151,8 +2176,9 @@ def installation_config_purpose(
             "optional one unset, and goes on.",
             "Set it later in Credentials and variables.",
         )
+    field_row = (current_row or "").partition(CONFIG_OPTION_SEPARATOR)[0]
     view = next(
-        (item for item in inputs if isinstance(item, ConfigInputView) and item.row == current_row),
+        (item for item in inputs if isinstance(item, ConfigInputView) and item.row == field_row),
         None,
     )
     return () if view is None else (f"Binding: {_human(view.binding)} ({_human(view.exposure)})",)
@@ -3211,6 +3237,10 @@ def run_consumer_shell(
             ConsumerUiEventKind.SEARCH,
             ConsumerUiEventKind.SEARCH_CLOSE,
             ConsumerUiEventKind.TOGGLE_EVERYWHERE,
+            # D-548: `[e]` and Esc on a form held in place empty the rows and emit no
+            # LOAD_SCREEN, so the shell is what gives the form its rows again.
+            ConsumerUiEventKind.EDIT_VALUES,
+            ConsumerUiEventKind.BACK,
         }
     )
     current = _reload(active_source, current, entering=True)
@@ -3493,6 +3523,9 @@ class ConsumerScreens:
     usage: ArtifactUsageView | None = None
     #: Whether telemetry is on, where it sends, what waits and how it is counted (§213, D-514).
     telemetry: TelemetryView | None = None
+    #: How the edge says two spellings of a project directory are one (D-544): resolving a path
+    #: asks the filesystem, so the composition root hands it in. `str` compares them as written.
+    canonical_root: Callable[[str], str] = str
 
     def offered(self, key: str) -> MarketplaceEntry | None:
         return next((item for item in self.marketplace if item.key == key), None)
@@ -3530,7 +3563,12 @@ class ConsumerScreens:
 
         configured = {item.row for item in self.configurations}
         dependants = {owner for item in self.credentials for owner in item.dependants}
-        return tuple(sorted(configured | dependants))
+        # This project's installations and the user's, as `consume inputs list` shows (D-551).
+        return tuple(
+            key
+            for key in sorted(configured | dependants)
+            if listed_in_environment(key, self.project_root, self.canonical_root)
+        )
 
     def documentation_for(self, installation: str) -> str:
         """The documentation link the approved offer of this installation's version carries (§197).
@@ -3792,6 +3830,7 @@ def screens_from(
     aart_cli_update: AartCliUpdate | None = None,
     usage: ArtifactUsageView | None = None,
     telemetry: TelemetryView | None = None,
+    canonical_root: Callable[[str], str] = str,
 ) -> ConsumerScreens:
     """The screens for one assembled machine, plus whatever the current flow is holding.
 
@@ -3874,6 +3913,7 @@ def screens_from(
         aart_cli_update,
         usage,
         telemetry,
+        canonical_root,
     )
 
 
@@ -4080,11 +4120,14 @@ class CanonicalScreenSource:
                 else ()
             )
         if input_form_open(state):
-            draft_rows = {item.row for item in state.config_draft.fields}
-            fields = tuple(
+            drawn = {
                 item.row
                 for item in self._screens.installation_inputs
-                if isinstance(item, ConfigInputView) and item.row in draft_rows
+                if isinstance(item, ConfigInputView)
+            }
+            # In the order they are drawn, an input with `choices` as one row per option (§220).
+            fields = tuple(
+                row for item in state.config_draft.fields if item.row in drawn for row in item.rows
             )
             return (CONFIG_SET_LATER_ROW, *fields, CONFIG_CONTINUE_ROW) if fields else ()
         if screen is ConsumerScreen.REVIEW_SELECTION:

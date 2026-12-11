@@ -137,6 +137,24 @@ class DoctorCommandE2ETest(unittest.TestCase):
                 {"company/skill/code-review@1.2.0", "company/skill/documentation@1.2.0"},
             )
 
+    def test_an_explicit_scope_narrows_the_environment_to_that_scope(self) -> None:
+        with _environment() as env:
+            self._install(env, COORDINATE)
+            env.publish(SECOND_AUTHORED_SKILL)
+            code, installed = env.run(
+                "consume", "install", SECOND_COORDINATE, "--profile", "claude",
+                "--scope", "user", "--yes",
+            )  # fmt: skip
+            self.assertEqual(code, 0, installed)
+
+            for scope, coordinate in (
+                ("user", "company/skill/documentation@1.2.0"),
+                ("project", "company/skill/code-review@1.2.0"),
+            ):
+                code, payload = env.run("doctor", "--scope", scope)
+                self.assertEqual(code, 0, payload)
+                self.assertEqual([item["coordinate"] for item in payload["items"]], [coordinate])
+
     def test_inspection_needs_no_source_or_marketplace_content(self) -> None:
         with _environment() as env:
             self._install(env, COORDINATE)

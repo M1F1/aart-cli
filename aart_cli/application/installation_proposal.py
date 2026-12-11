@@ -169,7 +169,11 @@ class PlannedInstallation:
         for item in self.configuration:
             if not item.path.startswith(f"{self.environment.root}/"):
                 raise ValueError("a configuration file belongs to the artifact root it configures")
-        if self.configuration or self.bound.config_values:
+        if (
+            self.configuration
+            or self.bound.config_values
+            or any(isinstance(item, ConfigInput) for item in self.declared)
+        ):
             # Each harness that starts the launcher must name the file it reads, and every file
             # must be read by a harness: a file nobody names configures nothing, and a harness
             # naming no file starts a launcher that stops for want of one.

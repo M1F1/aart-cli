@@ -41,8 +41,11 @@ from aart_cli.domain.inputs import (
     BoundInput,
     BoundInputs,
     CliArgumentBinding,
+    ConfigInput,
     EnvironmentBinding,
     FileBinding,
+    RuntimeInput,
+    SecretInput,
     SecretProviderReference,
     StdinBinding,
 )
@@ -146,8 +149,15 @@ def _secret_variable(bound: BoundInput) -> str:
     return _SECRET_VARIABLE_PREFIX + bound.input.id.value.upper().replace("-", "_")
 
 
-def _config_variable(bound: BoundInput) -> str:
-    return _CONFIG_VARIABLE_PREFIX + bound.input.id.value.upper().replace("-", "_")
+def _config_variable(item: ConfigInput) -> str:
+    return _CONFIG_VARIABLE_PREFIX + item.id.value.upper().replace("-", "_")
+
+
+def launcher_reads(content: str, input_id: InputId) -> bool:
+    """Whether a launcher's text reads `input_id` from the configuration file (D-550)."""
+
+    variable = _CONFIG_VARIABLE_PREFIX + input_id.value.upper().replace("-", "_")
+    return f"{variable}=" in content
 
 
 def _harness_preamble(environment: ArtifactEnvironment, *, forwards: bool = False) -> list[str]:
@@ -173,7 +183,7 @@ def _harness_preamble(environment: ArtifactEnvironment, *, forwards: bool = Fals
     ]
 
 
-def _configuration_reader(environment: ArtifactEnvironment, items: list[BoundInput]) -> list[str]:
+def _configuration_reader(environment: ArtifactEnvironment, items: list[ConfigInput]) -> list[str]:
     """Read each configured value from the starting harness's file, or stop saying which is missing.
 
     Nothing read is evaluated: `IFS= read -r` keeps the line exactly, a `case` pattern matches the
@@ -199,7 +209,7 @@ def _configuration_reader(environment: ArtifactEnvironment, items: list[BoundInp
     lines.append('while IFS= read -r aart_line || [ -n "$aart_line" ]; do')
     lines.append('  case "$aart_line" in')
     for item in items:
-        identifier = item.input.id.value
+        identifier = item.id.value
         variable = _config_variable(item)
         lines.extend(
             [
@@ -215,12 +225,16 @@ def _configuration_reader(environment: ArtifactEnvironment, items: list[BoundInp
         )
     lines.extend(["  esac", 'done < "$AART_CLI_CONFIGURATION"'])
     for item in items:
+        if not item.required:
+            # An optional input left empty, or absent from the file, is not passed on: the one
+            # rule for an empty value (D-550).
+            continue
         variable = _config_variable(item)
         lines.extend(
             [
                 f'if [ -z "${variable}" ]; then',
                 f"  printf 'aart: %s has no value for %s in %s\\n' {artifact} "
-                f'{shell_quote(item.input.id.value)} "$AART_CLI_CONFIGURATION" >&2',
+                f'{shell_quote(item.id.value)} "$AART_CLI_CONFIGURATION" >&2',
                 f"  exit {status}",
                 "fi",
             ]
@@ -243,6 +257,7 @@ def generate_launcher(
     contract: LaunchContract,
     bound: BoundInputs,
     *,
+    declared: tuple[RuntimeInput, ...] = (),
     resolvers: tuple[CredentialResolutionPort, ...] = (),
 ) -> Result[RuntimeProjection]:
     """Derive the launcher for one installed artifact. Pure: nothing here touches a filesystem.
@@ -252,6 +267,11 @@ def generate_launcher(
     the harness it was started with (D-355). §169.3 makes each harness its own installation with
     its own tree and its own launcher, so the address is concrete again and nothing is composed at
     run time.
+
+    The launcher reads every `kind: config` input the artifact `declared`, not only those that held
+    a value at install (D-550), so a value written later reaches the server on its next start. An
+    optional input that is empty or absent from the file is not passed on at all. Without
+    `declared`, the bound inputs are what is declared.
     """
 
     if (
@@ -260,91 +280,114 @@ def generate_launcher(
         or not isinstance(bound, BoundInputs)
     ):
         return _error(LAUNCHER_INVALID, "launcher generation needs an environment and a contract")
-    declared = {
-        item.binding.variable
-        for item in bound.inputs
-        if isinstance(item.binding, EnvironmentBinding)
+    sources = {item.input.id: item for item in bound.inputs}
+    named = {item.id for item in declared}
+    ordered: list[RuntimeInput] = [
+        *declared,
+        *(item.input for item in bound.inputs if item.input.id not in named),
+    ]
+    taken = {
+        item.binding.variable for item in ordered if isinstance(item.binding, EnvironmentBinding)
     }
     exports: list[str] = []
     assignments: list[str] = []
+    optional_arguments: list[tuple[str, str]] = []
     arguments: list[str] = [shell_quote(argument) for argument in contract.arguments]
-    configured = [
-        item for item in bound.inputs if not isinstance(item.source, SecretProviderReference)
-    ]
-    for item in configured:
-        if _config_variable(item) in declared:
+    configured = [item for item in ordered if isinstance(item, ConfigInput)]
+    for config in configured:
+        if _config_variable(config) in taken:
             return _error(
                 LAUNCHER_INVALID,
-                f"input {item.input.id} needs the shell variable {_config_variable(item)}, which "
+                f"input {config.id} needs the shell variable {_config_variable(config)}, which "
                 "another input already binds to the environment",
             )
 
-    for item in bound.inputs:
-        binding = item.binding
+    for declaration in ordered:
+        binding = declaration.binding
         if isinstance(binding, StdinBinding):
             return _error(
                 LAUNCHER_TRANSPORT_CONFLICT,
-                f"input {item.input.id} binds to stdin, which the "
+                f"input {declaration.id} binds to stdin, which the "
                 f"{contract.transport.value} transport already uses",
             )
         if isinstance(binding, FileBinding):
             return _error(
                 LAUNCHER_BINDING_UNSUPPORTED,
-                f"input {item.input.id} binds to a file, which a generated launcher does not "
+                f"input {declaration.id} binds to a file, which a generated launcher does not "
                 "write; bind it to the environment or an argument instead",
             )
 
-        if isinstance(item.source, SecretProviderReference):
-            argv = _resolution_argv(item.source, resolvers)
-            if argv is None:
-                return _error(
-                    LAUNCHER_PROVIDER_UNRESOLVABLE,
-                    f"no interpreter can resolve {item.source.provider.provider} at launch, so "
-                    f"input {item.input.id} would have no value",
-                )
-            if not isinstance(binding, (EnvironmentBinding, CliArgumentBinding)):
+        if isinstance(declaration, ConfigInput):
+            variable = _config_variable(declaration)
+            value = f'"${variable}"'
+            if isinstance(binding, EnvironmentBinding):
+                if declaration.required:
+                    assignments.append(f"{binding.variable}={value}")
+                else:
+                    assignments.append(
+                        f'if [ -n "${variable}" ]; then {binding.variable}={value}; fi'
+                    )
+                exports.append(f"export {binding.variable}")
+            elif isinstance(binding, CliArgumentBinding):
+                if declaration.required:
+                    arguments.extend([shell_quote(binding.argument), value])
+                else:
+                    optional_arguments.append((shell_quote(binding.argument), variable))
+            else:
                 return _error(
                     LAUNCHER_BINDING_UNSUPPORTED,
-                    f"input {item.input.id} uses a binding this launcher cannot render",
+                    f"input {declaration.id} uses a binding this launcher cannot render",
                 )
-            variable = (
-                binding.variable
-                if isinstance(binding, EnvironmentBinding)
-                else _secret_variable(item)
-            )
-            if not isinstance(binding, EnvironmentBinding) and variable in declared:
-                return _error(
-                    LAUNCHER_INVALID,
-                    f"input {item.input.id} needs the shell variable {variable}, which another "
-                    "input already binds to the environment",
-                )
-            unreadable = f"aart: could not read {item.source.reference} from its provider"
-            said = f"'%s\\n' {shell_quote(unreadable)}"
-            command = " ".join(shell_quote(part) for part in argv)
-            assignments.append(
-                f'if ! {variable}="$({command})"; then\n'
-                f"  printf {said} >&2\n"
-                f"  exit {UNRESOLVED_CREDENTIAL_STATUS}\n"
-                "fi"
-            )
-            if isinstance(binding, EnvironmentBinding):
-                exports.append(f"export {variable}")
-            else:
-                arguments.extend([shell_quote(binding.argument), f'"${variable}"'])
             continue
 
-        value = f'"${_config_variable(item)}"'
-        if isinstance(binding, EnvironmentBinding):
-            assignments.append(f"{binding.variable}={value}")
-            exports.append(f"export {binding.variable}")
-        elif isinstance(binding, CliArgumentBinding):
-            arguments.extend([shell_quote(binding.argument), value])
-        else:
+        item = sources.get(declaration.id)
+        if item is None or not isinstance(item.source, SecretProviderReference):
+            # A secret nobody bound has no provider item to ask for.
+            continue
+        argv = _resolution_argv(item.source, resolvers)
+        if argv is None:
+            return _error(
+                LAUNCHER_PROVIDER_UNRESOLVABLE,
+                f"no interpreter can resolve {item.source.provider.provider} at launch, so "
+                f"input {item.input.id} would have no value",
+            )
+        if not isinstance(binding, (EnvironmentBinding, CliArgumentBinding)):
             return _error(
                 LAUNCHER_BINDING_UNSUPPORTED,
                 f"input {item.input.id} uses a binding this launcher cannot render",
             )
+        variable = (
+            binding.variable if isinstance(binding, EnvironmentBinding) else _secret_variable(item)
+        )
+        if not isinstance(binding, EnvironmentBinding) and variable in taken:
+            return _error(
+                LAUNCHER_INVALID,
+                f"input {item.input.id} needs the shell variable {variable}, which another "
+                "input already binds to the environment",
+            )
+        unreadable = f"aart: could not read {item.source.reference} from its provider"
+        said = f"'%s\\n' {shell_quote(unreadable)}"
+        command = " ".join(shell_quote(part) for part in argv)
+        assignments.append(
+            f'if ! {variable}="$({command})"; then\n'
+            f"  printf {said} >&2\n"
+            f"  exit {UNRESOLVED_CREDENTIAL_STATUS}\n"
+            "fi"
+        )
+        if isinstance(binding, EnvironmentBinding):
+            exports.append(f"export {variable}")
+        else:
+            arguments.extend([shell_quote(binding.argument), f'"${variable}"'])
 
+    # An optional argument goes in front of what the entry point is given. The harness this
+    # launcher was started with is not needed after the file is read, so it is shifted off first.
+    if optional_arguments:
+        if not contract.forwards_arguments:
+            assignments.append("shift")
+        assignments.extend(
+            f'if [ -n "${variable}" ]; then set -- {argument} "${variable}" "$@"; fi'
+            for argument, variable in reversed(optional_arguments)
+        )
     # A forwarding launcher always takes the harness first, configured or not, so the arguments
     # after it are the entry point's whichever harness or test started it (§219).
     preamble = (
@@ -353,7 +396,14 @@ def generate_launcher(
         else []
     )
     reader = _configuration_reader(environment, configured) if configured else []
-    content = _render(environment, contract, preamble + reader + assignments, exports, arguments)
+    content = _render(
+        environment,
+        contract,
+        preamble + reader + assignments,
+        exports,
+        arguments,
+        rest=contract.forwards_arguments or bool(optional_arguments),
+    )
     try:
         return Ok(
             RuntimeProjection(
@@ -364,12 +414,45 @@ def generate_launcher(
         return _error(LAUNCHER_INVALID, f"generated launcher is invalid: {error}")
 
 
+def regenerate_launcher(
+    environment: ArtifactEnvironment,
+    contract: LaunchContract,
+    declared: tuple[RuntimeInput, ...],
+    credentials: tuple[CredentialReference, ...],
+    *,
+    resolvers: tuple[CredentialResolutionPort, ...] = (),
+) -> Result[RuntimeProjection]:
+    """The launcher an installation would be given today, from what its receipt records (D-550).
+
+    The credential items an installation holds are its receipt's; each is bound to the secret input
+    of the same name. Configuration values are not part of a launcher, so none are needed.
+    """
+
+    secrets = {item.id: item for item in declared if isinstance(item, SecretInput)}
+    try:
+        bound = BoundInputs(
+            tuple(
+                BoundInput(
+                    secrets[reference.input],
+                    SecretProviderReference(reference.input, reference.provider),
+                )
+                for reference in credentials
+                if reference.input in secrets
+            )
+        )
+    except ValueError as error:
+        return _error(LAUNCHER_INVALID, f"the installation's inputs cannot be bound: {error}")
+    return generate_launcher(environment, contract, bound, declared=declared, resolvers=resolvers)
+
+
 def _render(
     environment: ArtifactEnvironment,
     contract: LaunchContract,
     assignments: list[str],
     exports: list[str],
     arguments: list[str],
+    *,
+    rest: bool,
 ) -> str:
     interpreter = shell_quote(environment.interpreter)
     entrypoint = shell_quote(environment.payload_path(contract.entrypoint))
@@ -399,7 +482,7 @@ def _render(
     invocation = [
         'exec "$AART_CLI_INTERPRETER" "$AART_CLI_ENTRYPOINT"',
         *arguments,
-        *(('"$@"',) if contract.forwards_arguments else ()),
+        *(('"$@"',) if rest else ()),
     ]
     lines.extend(["", " ".join(invocation), ""])
     return "\n".join(lines)

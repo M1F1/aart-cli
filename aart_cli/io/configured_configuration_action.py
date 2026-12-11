@@ -8,6 +8,7 @@ records the updated digest-only receipt, and re-reads the machine.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
@@ -27,7 +28,7 @@ from aart_cli.application.receipt_recording import RecordedOutcome, record_lifec
 from aart_cli.domain.configuration_files import parse_configuration_file
 from aart_cli.domain.diagnostics import Diagnostic, DiagnosticCode, Severity
 from aart_cli.domain.identifiers import InputId, ObjectDigest
-from aart_cli.domain.inputs import InputValidation
+from aart_cli.domain.inputs import InputChoices, InputValidation
 from aart_cli.domain.installation_owner import InstallationOwner
 from aart_cli.domain.policies import EffectivePolicy
 from aart_cli.domain.receipts import InstallationReceipt, InstalledRecord
@@ -84,11 +85,19 @@ class PreparedConfiguredConfiguration:
             or self.record.coordinate != self.plan.repair.artifact
             or self.edit.receipt.artifact != self.record.receipt.artifact
             or any(
-                step.component.component is not Component.CONFIGURATION
+                step.component.component not in {Component.CONFIGURATION, Component.LAUNCHER}
                 for step in self.plan.repair.steps
             )
-            or {step.component.name for step in self.plan.repair.steps}
+            or {
+                step.component.name
+                for step in self.plan.repair.steps
+                if step.component.component is Component.CONFIGURATION
+            }
             != {item.harness for item in self.edit.files}
+            or any(
+                step.component.component is Component.LAUNCHER for step in self.plan.repair.steps
+            )
+            != (self.edit.launcher is not None)
         ):
             raise ValueError("a prepared configuration action is invalid")
 
@@ -151,9 +160,15 @@ def prepare_configured_configuration(
     harnesses: tuple[str, ...],
     value: str,
     policy: EffectivePolicy,
-    validation: InputValidation | None = None,
+    validation: InputValidation | InputChoices | None = None,
+    required: bool = True,
+    launcher: Callable[[str], bytes | None] | None = None,
 ) -> Result[PreparedConfiguredConfiguration]:
-    """Read and plan one exact edit, without mutating the installation."""
+    """Read and plan one exact edit, without mutating the installation.
+
+    `launcher` takes the launcher's current text and answers the text of the launcher the
+    installation should have if that one does not read the input (D-550), or None to keep it.
+    """
 
     if not isinstance(inspection, InstalledInspection):
         return _error("configuring needs one inspected installation")
@@ -194,6 +209,18 @@ def prepare_configured_configuration(
         except OSError:
             return _error(f"{harness}'s configuration could not be read")
 
+    rewrite: tuple[str, bytes] | None = None
+    if launcher is not None:
+        try:
+            installed_launcher = Path(receipt.launcher).read_bytes()
+        except OSError:
+            return _error("the launcher could not be read; verify or repair the installation first")
+        if sha256_bytes(installed_launcher) != receipt.launcher_digest:
+            return _error("the launcher changed outside AART; inspect it before editing")
+        replacement = launcher(installed_launcher.decode("utf-8", errors="replace"))
+        if replacement is not None:
+            rewrite = (receipt.launcher, replacement)
+
     edited = plan_configuration_edit(
         receipt,
         input_id=input_id,
@@ -201,10 +228,15 @@ def prepare_configured_configuration(
         value=value,
         current_files=tuple(contents),
         validation=validation,
+        required=required,
+        launcher=rewrite,
     )
     if isinstance(edited, Err):
         return edited
 
+    touched = chosen | (
+        set() if edited.value.launcher is None else {ComponentId(Component.LAUNCHER)}
+    )
     intent = configure_intent(inspection.desired, edited.value.replacements)
     # The old files matched the old desired state and each replacement has a different digest.
     # Re-express just those observations as divergent from the new desired state; every other
@@ -212,14 +244,14 @@ def prepare_configured_configuration(
     current = CurrentState(
         inspection.current.artifact,
         tuple(
-            replace(item, state=ComponentState.DIVERGENT) if item.id in chosen else item
+            replace(item, state=ComponentState.DIVERGENT) if item.id in touched else item
             for item in inspection.current.components
         ),
     )
     planned = plan_lifecycle_intent(intent, current, policy=policy)
     if isinstance(planned, Err):
         return planned
-    if {step.component for step in planned.value.repair.steps} != chosen:
+    if {step.component for step in planned.value.repair.steps} != touched:
         return _error("the configuration plan would change something outside the chosen harnesses")
     try:
         return Ok(PreparedConfiguredConfiguration(inspection.record, edited.value, planned.value))
@@ -277,6 +309,11 @@ def complete_configured_configuration(
         item.previous.path: (item.previous.digest, item.updated.digest)
         for item in prepared.edit.files
     }
+    if prepared.edit.launcher is not None:
+        launcher = prepared.edit.launcher
+        if file_interpreter.offer(launcher.content) != str(launcher.updated):
+            return _error("the offered launcher does not match its reviewed digest")
+        baselines[launcher.path] = (launcher.previous, launcher.updated)
 
     def inspect(desired: DesiredState) -> CurrentState:
         if desired.artifact != prepared.record.coordinate:

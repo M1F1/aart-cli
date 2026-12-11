@@ -558,7 +558,9 @@ class InstallTimeConfigPreparationE2ETest(BothBackendsMeasured):
             self.assertEqual(config_rows, ("company/mcp/github\tgithub-org",))
             for row in config_rows:
                 self.assertEqual(first.event.config_draft.value(row), "acme")
-            self.assertFalse(first.event.config_draft.ready)
+            # Continue accepts the untouched default (D-546), and nothing is answered before it.
+            self.assertTrue(first.event.config_draft.ready)
+            self.assertEqual(first.event.config_draft.answers, ())
             self.assertTrue(first.source.screens.installation_inputs)
             credentials = tuple(
                 item

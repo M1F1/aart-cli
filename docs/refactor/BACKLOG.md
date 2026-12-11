@@ -5569,3 +5569,105 @@ know that aart-cli created it (no record says so today) and that the harness doe
 file; deleting a person's configuration file is worse than leaving an empty one. Promotion: a
 receipt that records the settings file and directory as created by the install, and a measured
 rule per harness that an empty file may go.
+
+## B-288 — Unscoped whole-machine reads are measured under one root
+
+Status: **open**, noncritical (D-543); narrowed by D-551: `consume inputs` no longer reads across
+projects, so only the signature remains. `read_installed_inspections` with `scope=None` and no
+`scope_roots` measures every installation, whatever its project, under the one `harness_root`; only
+the TUI path passes `scope_roots`. No CLI caller does this now, but the signature allows it.
+Promotion: require `scope_roots` when `scope` is `None`.
+
+## B-289 — `doctor --repair` cannot rebuild a deleted MCP launcher
+
+Status: **open**, noncritical (found under D-544). With the `launch.sh` of an installed MCP
+deleted, the confirmed repair fails with "nothing here holds the content sha256:... names, so
+writing ... would write something nobody planned". Seen with the fake account MCP in a plain
+project directory, so it does not depend on symlinks. Promotion: repair keeps or re-derives the
+launcher bytes it proposes to write.
+
+## B-290 — One directory recorded under two spellings
+
+Status: **open**, noncritical (D-544). Before D-544 a person could install the same artifact into
+one project through a symlink and through the real path, leaving two receipts over the same files.
+Both are now in view, actions run under the resolved spelling, and the link-spelled one cannot be
+updated. Promotion: such a pair is reported and one receipt can be dropped without its files.
+
+## B-291 — A value left empty at install cannot be set afterwards
+
+Status: **done** (D-550, 2026-12-11). Every declared config input can be set after install by
+`consume inputs set` and the TUI's 22/22a, also one left empty; the launcher passes every declared
+input; a launcher that predates the input is rewritten in the reviewed edit. The one remainder,
+an installation with no configuration file at all, is B-298.
+
+## B-292 — The install review's `inputs` merge artifacts that share an input id
+
+Status: **open**, noncritical (D-545, found 2026-12-10). `application/consumer_session._declared`
+and `_bound` key by input id, so `review.inputs` of a selection with two artifacts declaring
+`tenant` shows one of the two values. `review.configuration` (§220) is per artifact. Promotion: a
+consumer of the JSON that reads `review.inputs` for a Collection.
+
+## B-293 — An empty `--input` value ends in a traceback
+
+Status: **open**, noncritical (found 2026-12-10 by reading the code, predates §220, not
+reproduced). `--input ALIAS/KIND/NAME:INPUT=` reaches `ArtifactAnswer`, whose value check raises
+`ValueError` outside the command's refusal path. Promotion: any report; the fix is a refusal, or
+no answer for an optional input.
+
+## B-294 — Clearing an optional value on 07 does not say what will run
+
+Status: **open**, noncritical (found 2026-12-10 by reading the code, predates D-546, not
+reproduced). An emptied optional field sends no answer (§187). On update the held value is then
+retained, so the cleared value comes back; on install, an input with a default stores nothing,
+the summary then says `(default)`, and the row on the form had said it was empty. Promotion: a
+user who clears a value and finds it still set.
+
+## B-295 — Credentials and variables does not know about defaults or choices
+
+Status: **open**, noncritical (found 2026-12-10 during D-546). Screens 22 and 22a list only stored
+values, without `(default)` marks, and 22c takes typed text for an input with `choices` (the check
+refuses an outside value). Promotion: with part 3 of the config-values plan.
+
+## B-296 — Bare `pytest` cannot import `aart_cli`
+
+Status: **open**, noncritical (found 2026-12-10). `pyproject.toml` sets no pytest `pythonpath`, so
+the `pytest` command fails to collect with `No module named 'aart_cli'`; `python -m pytest` and the
+repository's unittest gates work. Promotion: a gate or contributor that runs bare `pytest`.
+
+## B-297 — Real-install tests fail where `ensurepip` fails
+
+Status: **open**, noncritical (found 2026-12-10). In a sandbox where `python -m ensurepip` exits
+non-zero, every test that performs a real install (`update_retained_inputs_e2e_test`, two drives in
+`install_time_config_form_test`, and others) fails at `create-python-environment`, and no
+configuration file is written. `tests/config_values_tui_test.py` asserts the held reviewed
+install's sources for this reason instead of the file. Promotion: a gate that runs these where
+`ensurepip` is unavailable.
+
+## B-298 — An installation made without a configuration file cannot gain one by an edit
+
+Status: **open** (narrowed by D-552), noncritical (D-550, found 2026-12-11). 0.34 wrote no
+configuration file when an artifact declared only optional config inputs and none was stored (the
+registration named the harness only for a forwarding launcher). `consume inputs set` and `list` now
+say so and name the command that fixes it: `consume install` over the installation. An update to a
+newer version works as well. Still open:
+
+- The edit does not create the file and rewrite the registration.
+- TUI 22/22a still do not list such an installation (with a stored credential they list only the
+  credential). Their rows come from configuration file views, which need a file path, so listing it
+  needs a new kind of row.
+
+Promotion: a user who wants to set a value in one step, without installing over.
+
+## B-299 — An update of an installation without a harness argument leaves a server that does not start
+
+Status: **done** (D-553, 2026-12-11). Observation now compares a registration's arguments as well as
+its command, so install over, update and repair rewrite a stale entry. No release wrote the mismatch
+at install; releases through 0.34.0 could keep it across an update that added the first config
+value (D-553 says how this was checked).
+
+## B-300 — The refusal of an unfiled installation is not checked with stored credentials
+
+Status: **open**, noncritical (found 2026-12-11). The named `consume install … --yes` is tested for
+an installation with no credential. For one that has credentials, whether the install over it keeps
+them without asking again (and so runs as given) has no test. Promotion: a report that the command
+refuses or asks for a secret.

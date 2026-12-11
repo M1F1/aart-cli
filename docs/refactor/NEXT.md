@@ -1,6 +1,42 @@
 # AART Refactor — Next Work
 
-## Where the work is (2026-12-09, ARTIFACT-ACCOUNT)
+## Where the work is (2026-12-11, B-299)
+
+**B-299 done** (D-553): a harness entry's arguments are compared as well as its command, so install
+over and update rewrite a stale one. D-552 amended: `consume inputs set` and `list` name an install
+over the installation, not uninstall. B-298 (narrowed) and B-300 open. Not pushed. Evidence:
+`tests/config_values_test.py`.
+
+## Where the work was (2026-12-11, B-291 fix before the release)
+
+**B-291 done** (D-550): any declared config input can be set after install (CLI and 22/22a), the
+launcher passes every declared input (an empty optional one is not passed), and a configuration
+edit rewrites a launcher that predates the input. B-298 open. Not pushed. Evidence:
+`tests/config_values_test.py`, `tests/config_values_tui_test.py`.
+
+## Where the work was (2026-12-10, CONFIG-VALUES part 3)
+
+**CONFIG-VALUES part 3** (§161.5, §172.4, §173.7, D-547): `[e] Edit values` on 07 as a summary,
+Ready, the Default path and 16 opens the form on the plan's values; Continue prepares again, Esc
+changes nothing. Last part of the plan approved on 2026-12-10; not pushed. B-291 (narrowed) to B-297
+open. Evidence: `tests/config_values_tui_test.py`.
+
+## Where the work was (2026-12-10, CONFIG-VALUES part 2)
+
+**CONFIG-VALUES part 2** (§172.4, D-546): screen 07's form and summary and 16's form mark default,
+changed and empty values, draw `choices` as option rows, and offer `[d]` reset; Continue takes
+untouched defaults; `consume inputs list` lists inputs that stored nothing. Not pushed. Next, as a
+separate run: part 3 (editing values after the review, `[e]`, also on 16). B-291 (narrowed) to
+B-296 open. Evidence: `tests/config_values_tui_test.py`.
+
+## Where the work was (2026-12-10, CONFIG-VALUES part 1)
+
+**CONFIG-VALUES** (§220, D-545, INV-346): a `kind: config` input may declare `choices` and
+`help.empty_means`; the CLI says whether each value is the default, changed or empty. Part 1 of
+the plan approved on 2026-12-10, not pushed. Next, as separate runs: part 2 (TUI display), then
+part 3 (TUI editing after review). B-291 to B-293 open. Evidence: `tests/config_values_test.py`.
+
+## Where the work was (2026-12-09, ARTIFACT-ACCOUNT)
 
 **ARTIFACT-ACCOUNT** (§219, D-537 to D-540): an MCP that keeps its own sign-in (m365-mcp) declares
 `account` commands; aart-cli drives `status`/`login`/`logout` through the installed launcher and

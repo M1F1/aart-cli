@@ -215,11 +215,15 @@ def observe_installation(
             digest = None
 
     commands: list[tuple[str, str, str | None]] = []
+    arguments: list[tuple[str, str, tuple[str, ...] | None]] = []
     for registration in receipt.registrations:
+        harness, server = registration.target.harness, registration.server
         command: str | None = None
         if registry is not None:
             command = _observed_command(registry, registration)
-        commands.append((registration.target.harness, registration.server, command))
+            if command is not None:
+                arguments.append((harness, server, _observed_arguments(registry, registration)))
+        commands.append((harness, server, command))
 
     configuration: list[tuple[str, bool, ObjectDigest | None]] = []
     for record in receipt.configuration_files:
@@ -242,6 +246,7 @@ def observe_installation(
         launcher_digest=digest,
         interpreter_present=interpreter,
         registered_commands=tuple(commands),
+        registered_arguments=tuple(arguments),
         missing_distributions=_missing_distributions(receipt) if interpreter else None,
     )
 
@@ -441,3 +446,7 @@ def _observed_command(registry: object, registration: McpRegistration) -> str | 
     """
 
     return registry.observed_command(registration)  # type: ignore[attr-defined]
+
+
+def _observed_arguments(registry: object, registration: McpRegistration) -> tuple[str, ...] | None:
+    return registry.observed_arguments(registration)  # type: ignore[attr-defined]

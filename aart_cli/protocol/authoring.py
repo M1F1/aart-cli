@@ -12,6 +12,7 @@ from dataclasses import dataclass, replace
 from enum import Enum
 from typing import Callable, Iterable, Literal, cast, get_args
 
+from aart_cli import __version__
 from aart_cli.domain.artifact_account import AccountDeclaration
 from aart_cli.domain.artifacts import (
     ArtifactFormat,
@@ -40,10 +41,12 @@ from aart_cli.domain.identifiers import (
     ArtifactKind as IdentityKind,
 )
 from aart_cli.domain.inputs import (
+    ChoiceOption,
     CliArgumentBinding,
     ConfigInput,
     EnvironmentBinding,
     FileBinding,
+    InputChoices,
     InputGuidance,
     InputValidation,
     ObtainFrom,
@@ -363,7 +366,8 @@ def _fields(
     if unknown:
         return _error(
             AUTHOR_MANIFEST_INVALID,
-            f"{label} contains unknown field {unknown[0]!r}",
+            f"{label} contains unknown field {unknown[0]!r} "
+            f"(it may need a newer aart-cli than {__version__})",
             path=path,
         )
     return Ok(fields)
@@ -680,15 +684,23 @@ def _parse_obtain_from(value: JsonValue, *, path: str) -> Result[ObtainFrom]:
     return _built(lambda: ObtainFrom(label.value, url.value), "help.obtain_from", path=path)
 
 
-def _parse_guidance(value: JsonValue, *, path: str) -> Result[InputGuidance]:
+def _parse_guidance(value: JsonValue, *, path: str, input_id: str) -> Result[InputGuidance]:
     parsed = _object(value, "help", path=path)
     if isinstance(parsed, Err):
         return parsed
     fields = _fields(
         parsed.value,
-        required=frozenset({"label"}),
+        required=frozenset(),
         optional=frozenset(
-            {"description", "example", "format_hint", "obtain_from", "validation_hint"}
+            {
+                "label",
+                "description",
+                "empty_means",
+                "example",
+                "format_hint",
+                "obtain_from",
+                "validation_hint",
+            }
         ),
         path=path,
         label="help",
@@ -696,8 +708,18 @@ def _parse_guidance(value: JsonValue, *, path: str) -> Result[InputGuidance]:
     )
     if isinstance(fields, Err):
         return fields
+    # Help that says only what an empty value means is labelled by the input's own id (§220).
+    if "label" not in fields.value and "empty_means" not in fields.value:
+        return _error(AUTHOR_MANIFEST_INVALID, "help is missing required field 'label'", path=path)
     strings: dict[str, str | None] = {}
-    for name in ("label", "description", "example", "format_hint", "validation_hint"):
+    for name in (
+        "label",
+        "description",
+        "empty_means",
+        "example",
+        "format_hint",
+        "validation_hint",
+    ):
         if name not in fields.value:
             strings[name] = None
             continue
@@ -713,12 +735,13 @@ def _parse_guidance(value: JsonValue, *, path: str) -> Result[InputGuidance]:
         obtain = parsed_obtain.value
     return _built(
         lambda: InputGuidance(
-            str(strings["label"]),
+            strings["label"] or input_id,
             strings["description"] or "",
             strings["example"],
             strings["format_hint"],
             obtain,
             strings["validation_hint"] or "",
+            empty_means=strings["empty_means"],
         ),
         "help",
         path=path,
@@ -801,6 +824,58 @@ def _parse_credential_length(value: JsonValue, *, path: str) -> Result[Credentia
     )
 
 
+def _parse_choices(value: JsonValue, *, path: str) -> Result[InputChoices]:
+    """`choices`: the closed set a configuration value is made of (§220)."""
+
+    parsed = _object(value, "choices", path=path)
+    if isinstance(parsed, Err):
+        return parsed
+    fields = _fields(
+        parsed.value,
+        required=frozenset({"multiple", "options"}),
+        path=path,
+        label="choices",
+        extensions=True,
+    )
+    if isinstance(fields, Err):
+        return fields
+    multiple = fields.value["multiple"]
+    if not isinstance(multiple, bool):
+        return _error(AUTHOR_MANIFEST_INVALID, "choices.multiple must be true or false", path=path)
+    raw_options = fields.value["options"]
+    if not isinstance(raw_options, JsonArray):
+        return _error(AUTHOR_MANIFEST_INVALID, "choices.options must be an array", path=path)
+    options: list[ChoiceOption] = []
+    for item in raw_options.items:
+        parsed_option = _parse_choice_option(item, path=path)
+        if isinstance(parsed_option, Err):
+            return parsed_option
+        options.append(parsed_option.value)
+    return _built(lambda: InputChoices(multiple, tuple(options)), "choices", path=path)
+
+
+def _parse_choice_option(value: JsonValue, *, path: str) -> Result[ChoiceOption]:
+    parsed = _object(value, "choices option", path=path)
+    if isinstance(parsed, Err):
+        return parsed
+    fields = _fields(
+        parsed.value,
+        required=frozenset({"value", "label"}),
+        path=path,
+        label="choices option",
+        extensions=True,
+    )
+    if isinstance(fields, Err):
+        return fields
+    chosen = _string(fields.value["value"], "choices option value", path=path)
+    if isinstance(chosen, Err):
+        return chosen
+    label = _string(fields.value["label"], "choices option label", path=path)
+    if isinstance(label, Err):
+        return label
+    return _built(lambda: ChoiceOption(chosen.value, label.value), "choices option", path=path)
+
+
 def _parse_injection(value: JsonValue, *, path: str) -> Result[ProcessBinding]:
     """Which delivery an author asked for, refused by name when this build has no such delivery.
 
@@ -859,8 +934,11 @@ def _parse_input(value: JsonValue, *, path: str) -> Result[RuntimeInput]:
     # A secret takes no `default` and no `value`: §91 keeps the confidential class free of any
     # field a real credential could be written into, and the omission is the enforcement.
     optional = frozenset({"required", "help", "validation"}) | (
-        frozenset() if secret else frozenset({"default"})
+        frozenset() if secret else frozenset({"default", "choices"})
     )
+    # Named, because "unknown field" would send an author looking for a newer aart-cli.
+    if secret and parsed.value.get("choices") is not None:
+        return _error(AUTHOR_MANIFEST_INVALID, "choices is allowed only on kind: config", path=path)
     fields = _fields(
         parsed.value,
         required=frozenset({"id", "kind", "inject"}),
@@ -888,7 +966,9 @@ def _parse_input(value: JsonValue, *, path: str) -> Result[RuntimeInput]:
         required = bool(fields.value["required"])
     guidance: InputGuidance | None = None
     if "help" in fields.value:
-        parsed_guidance = _parse_guidance(fields.value["help"], path=path)
+        parsed_guidance = _parse_guidance(
+            fields.value["help"], path=path, input_id=identifier.value
+        )
         if isinstance(parsed_guidance, Err):
             return parsed_guidance
         guidance = parsed_guidance.value
@@ -919,6 +999,12 @@ def _parse_input(value: JsonValue, *, path: str) -> Result[RuntimeInput]:
         if isinstance(parsed_default, Err):
             return parsed_default
         default = parsed_default.value
+    choices: InputChoices | None = None
+    if "choices" in fields.value:
+        parsed_choices = _parse_choices(fields.value["choices"], path=path)
+        if isinstance(parsed_choices, Err):
+            return parsed_choices
+        choices = parsed_choices.value
     return _built(
         lambda: ConfigInput(
             InputId(identifier.value),
@@ -927,6 +1013,7 @@ def _parse_input(value: JsonValue, *, path: str) -> Result[RuntimeInput]:
             validation,
             guidance,
             default,
+            choices,
         ),
         label,
         path=path,

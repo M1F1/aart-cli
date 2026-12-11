@@ -9,6 +9,8 @@ of a credential; the views it takes are the ones the machine was already measure
 
 from __future__ import annotations
 
+import shlex
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from aart_cli.domain.inputs import SKIPPED_INPUT
@@ -42,12 +44,72 @@ class InstallationSelector:
     coordinate: str
     harness: str = ""
     scope: str = ""
+    #: The root each scope lives under, as (scope, root) pairs: this project for `project`, the
+    #: home for `user` (D-551). Empty names every root; a scope with no pair here is in no view.
+    roots: tuple[tuple[str, str], ...] = ()
 
 
-def select_installations(keys: tuple[str, ...], selector: InstallationSelector) -> tuple[str, ...]:
+def _identity(root: str) -> str:
+    return root
+
+
+def in_roots(
+    key: str, roots: tuple[tuple[str, str], ...], canonical: Callable[[str], str] = _identity
+) -> bool:
+    """Whether an installation is in the view over `roots`: its scope's root is its own (D-551).
+
+    Like `owner_in_view`, it compares what it is given; `canonical` is how the edge says two
+    spellings of a directory are one (D-544, `os.path.realpath`). An empty `roots` is no view at
+    all, and a key that names no owner is in none.
+    """
+
+    _, _, scope, root = installation_parts(key)
+    return bool(scope) and any(
+        scope == name and canonical(root) == canonical(wanted) for name, wanted in roots
+    )
+
+
+def in_this_environment(
+    key: str, project_root: str, canonical: Callable[[str], str] = _identity
+) -> bool:
+    """Whether an installation is this project's or a user-scope one (D-551).
+
+    For a view that does not know the home: every user-scope installation is the home's. An empty
+    `project_root` is a session that knows no project, and leaves nothing out (`reached_from`).
+    `canonical` is how the edge says two spellings of a directory are one (D-544).
+    """
+
+    _, _, scope, root = installation_parts(key)
+    return (
+        not project_root
+        or scope == "user"
+        or (scope == "project" and canonical(root) == canonical(project_root))
+    )
+
+
+def listed_in_environment(
+    key: str, project_root: str, canonical: Callable[[str], str] = _identity
+) -> bool:
+    """Whether 22/22a list an installation: one in this environment, or one that names no owner.
+
+    A record with no owner cannot be placed elsewhere, so hiding it would hide it from every
+    project (`reached_from`, §210). A command that changes an installation still never names it
+    (`in_roots`).
+    """
+
+    _, _, scope, _ = installation_parts(key)
+    return not scope or in_this_environment(key, project_root, canonical)
+
+
+def select_installations(
+    keys: tuple[str, ...],
+    selector: InstallationSelector,
+    canonical: Callable[[str], str] = _identity,
+) -> tuple[str, ...]:
     """The installations among `keys` the selector names, in the order they were given.
 
-    An artifact is named whole: `alias/mcp/git` never names `alias/mcp/github`.
+    An artifact is named whole: `alias/mcp/git` never names `alias/mcp/github`. With `roots`, an
+    installation of another project is not named (D-551).
     """
 
     chosen: list[str] = []
@@ -56,6 +118,8 @@ def select_installations(keys: tuple[str, ...], selector: InstallationSelector) 
         if selector.coordinate not in ("", coordinate, coordinate.partition("@")[0]):
             continue
         if selector.harness not in ("", label) or selector.scope not in ("", scope):
+            continue
+        if selector.roots and not in_roots(key, selector.roots, canonical):
             continue
         chosen.append(key)
     return tuple(chosen)
@@ -97,6 +161,9 @@ class InstallationInputs:
     configuration: tuple[ConfigurationValue, ...]
     credentials: tuple[CredentialRecordView, ...]
     documentation: str = ""
+    #: The artifact declares configuration inputs and the installation has no configuration file,
+    #: so none of them can be set in place (B-298).
+    unfiled: bool = False
 
     @property
     def coordinate(self) -> str:
@@ -139,9 +206,26 @@ def installation_inputs(
     configurations: tuple[ConfigurationFileView, ...],
     credentials: tuple[CredentialRecordView, ...],
     documentation: str = "",
+    declared: tuple[str, ...] = (),
 ) -> InstallationInputs:
-    """Project one installation's measured configuration files and credentials (§161.8)."""
+    """Project one installation's measured configuration files and credentials (§161.8).
 
+    `declared` names the artifact's configuration inputs. An installation with no configuration
+    file at all (aart-cli 0.34 wrote none when nothing was stored) still has them, holding nothing.
+    """
+
+    if declared and not configurations:
+        harness = installation_parts(key)[1]
+        return InstallationInputs(
+            key,
+            tuple(
+                ConfigurationValue(identifier, None, "", "no-file", harness)
+                for identifier in sorted(declared)
+            ),
+            credentials,
+            documentation,
+            unfiled=True,
+        )
     values = tuple(
         ConfigurationValue(
             identifier, dict(file.values).get(identifier), file.path, file.state, file.harness
@@ -151,6 +235,25 @@ def installation_inputs(
         if identifier in file.inputs or identifier in dict(file.values)
     )
     return InstallationInputs(key, values, credentials, documentation)
+
+
+def reinstall_command(key: str) -> str:
+    """The install over itself that gives an installation its configuration file (B-298).
+
+    Nothing is uninstalled first: that would delete the installation's credentials (§208).
+    """
+
+    coordinate, label, scope, root = installation_parts(key)
+    words = [coordinate.partition("@")[0]]
+    if label:
+        words += ["--profile", label.partition("+")[0]]
+    if scope:
+        words += ["--scope", scope]
+    if scope == "project" and root:
+        words += ["--project", root]
+    return " ".join(
+        shlex.quote(word) for word in ("aart-cli", "consume", "install", *words, "--yes")
+    )
 
 
 def credential_state(view: CredentialRecordView) -> str:
@@ -190,5 +293,6 @@ __all__ = [
     "credential_state",
     "installation_inputs",
     "installation_parts",
+    "reinstall_command",
     "select_installations",
 ]

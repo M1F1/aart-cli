@@ -14,6 +14,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 
+from aart_cli.domain.harness import McpRegistration
 from aart_cli.domain.hooks import settings_entry_fingerprint
 from aart_cli.domain.identifiers import ObjectDigest
 from aart_cli.domain.receipts import InstallationReceipt
@@ -179,6 +180,9 @@ class InstallationObservation:
     launcher_digest: ObjectDigest | None = None
     interpreter_present: bool = False
     registered_commands: tuple[tuple[str, str, str | None], ...] = ()
+    #: (harness, server, arguments) for each entry found, `None` where they cannot be read. An
+    #: entry not listed here is one whose arguments nobody looked at.
+    registered_arguments: tuple[tuple[str, str, tuple[str, ...] | None], ...] = ()
     #: (harness, present, digest) for each configuration file the receipt records. A file that is
     #: there and could not be read is present with no digest, which is not the same as absent.
     configuration_files: tuple[tuple[str, bool, ObjectDigest | None], ...] = ()
@@ -213,6 +217,18 @@ class InstallationObservation:
             for item in self.registered_commands
         ):
             raise ValueError("observed harness registrations are invalid")
+        if not isinstance(self.registered_arguments, tuple) or any(
+            not isinstance(item, tuple)
+            or len(item) != 3
+            or not isinstance(item[0], str)
+            or not isinstance(item[1], str)
+            or not (
+                item[2] is None
+                or (isinstance(item[2], tuple) and all(isinstance(word, str) for word in item[2]))
+            )
+            for item in self.registered_arguments
+        ):
+            raise ValueError("observed harness registration arguments are invalid")
         if not isinstance(self.configuration_files, tuple) or any(
             not isinstance(item, tuple)
             or len(item) != 3
@@ -228,6 +244,16 @@ class InstallationObservation:
             if observed_harness == harness and observed_server == server:
                 return command
         return None
+
+    def starts_as(self, registration: McpRegistration) -> bool:
+        """Whether the harness starts the registered launcher with the registered arguments."""
+
+        harness, server = registration.target.harness, registration.server
+        return self.command_for(harness, server) == registration.command and all(
+            arguments == registration.arguments
+            for observed_harness, observed_server, arguments in self.registered_arguments
+            if (observed_harness, observed_server) == (harness, server)
+        )
 
 
 def verify_installation(
@@ -260,7 +286,7 @@ def verify_installation(
         command = observation.command_for(registration.target.harness, registration.server)
         if command is None:
             findings.append(VerificationFinding.HARNESS_NOT_REGISTERED)
-        elif command != registration.command:
+        elif not observation.starts_as(registration):
             findings.append(VerificationFinding.HARNESS_POINTS_ELSEWHERE)
 
     ordered = sorted(set(findings), key=lambda finding: tuple(VerificationFinding).index(finding))

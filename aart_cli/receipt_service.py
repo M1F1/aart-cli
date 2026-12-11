@@ -24,6 +24,7 @@ from aart_cli.domain.result import Err, Ok, Result
 from aart_cli.install_state.paths import install_state_paths
 from aart_cli.install_state.schema import parse_install_state
 from aart_cli.io import fs
+from aart_cli.io.project_root import project_root_for
 from aart_cli.io.receipt_store import LocalReceiptStore
 from aart_cli.model import InstallScope, SetupState, SetupStateRecord
 from aart_cli.setup import dump_setup_state
@@ -294,9 +295,8 @@ def resolved_paths(
 ) -> tuple[str, str]:
     """The project root and home a receipt operation reads, resolved once and in one place."""
 
-    del data_root
     return (
-        os.path.abspath(project or os.getcwd()),
+        project_root_for(data_root, project),
         os.path.abspath(user_home or os.path.expanduser("~")),
     )
 

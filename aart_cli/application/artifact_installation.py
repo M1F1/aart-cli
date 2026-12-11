@@ -22,7 +22,7 @@ from __future__ import annotations
 from aart_cli.domain.credentials import CredentialReference
 from aart_cli.domain.diagnostics import Diagnostic, DiagnosticCode, Severity
 from aart_cli.domain.harness import McpRegistration, McpTarget
-from aart_cli.domain.inputs import InputValueSource, SecretInput
+from aart_cli.domain.inputs import ConfigInput, InputValueSource, SecretInput
 from aart_cli.domain.inspection import EnvironmentFacts
 from aart_cli.domain.install_description import InstallDescription
 from aart_cli.domain.installation_owner import InstallationOwner
@@ -188,6 +188,7 @@ def plan_artifact_installation(
         environment,
         contract,
         bound.value,
+        declared=description.inputs,
         resolvers=resolvers,
     )
     if isinstance(launcher, Err):
@@ -218,9 +219,12 @@ def plan_artifact_installation(
     # Configuration is kept per harness beside the artifact (D-264): every harness gets its own file,
     # holding the values answered at install, and its registration names it so the shared launcher
     # reads the right one. An artifact with no configuration keeps an argument-free registration.
+    # An artifact that declares any `kind: config` input has the file and names it, even when
+    # nothing is stored yet: an input left empty can be set later (D-550).
     values = bound.value.config_values
+    configurable = bool(values) or any(isinstance(item, ConfigInput) for item in description.inputs)
     configuration: list[ConfigurationProjection] = []
-    if values:
+    if configurable:
         for target in targets:
             projected = configuration_projection(environment, target.harness, values)
             if isinstance(projected, Err):
@@ -234,7 +238,7 @@ def plan_artifact_installation(
                 registration_name or identity.name,
                 launcher.value.command,
                 # A forwarding launcher (§219) always takes its harness, configured or not.
-                (target.harness,) if values or contract.forwards_arguments else (),
+                (target.harness,) if configurable or contract.forwards_arguments else (),
                 transport=contract.transport,
             )
             for target in targets

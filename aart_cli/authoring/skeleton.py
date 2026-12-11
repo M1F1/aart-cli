@@ -219,13 +219,13 @@ def _mcp_blueprint(name: str) -> _Blueprint:
 
 
 def _inputs() -> JsonArray:
-    """Three inputs, because one cannot carry every field the parser accepts.
+    """Four inputs, because one cannot carry every field the parser accepts.
 
     A secret takes no `default` -- §91 keeps the confidential class free of any field a credential
     could be written into -- and its `validation` is only the lengths §204 checks, so the fields
     that only a config input has need a config input to sit in. And a config validation is
     `pattern` or `url`, never both: `allowed_hosts` belongs to one and `pattern` to the other, so
-    covering both takes two.
+    covering both takes two. `choices` is refused beside `validation` (§220), so it takes a fourth.
     """
 
     return JsonArray(
@@ -282,6 +282,35 @@ def _inputs() -> JsonArray:
                         ("type", "pattern"),
                     ),
                 ),
+            ),
+            _object(
+                (
+                    "choices",
+                    _object(
+                        ("multiple", True),
+                        (
+                            "options",
+                            JsonArray(
+                                (
+                                    _object(("label", "Read items"), ("value", "read")),
+                                    _object(("label", "Send messages"), ("value", "send")),
+                                )
+                            ),
+                        ),
+                    ),
+                ),
+                ("default", "read"),
+                (
+                    "help",
+                    _object(
+                        ("empty_means", "no tool group: the server offers no tools"),
+                        ("label", "Tool groups"),
+                    ),
+                ),
+                ("id", "tool-groups"),
+                ("inject", _object(("type", "environment"), ("variable", "SERVICE_TOOL_GROUPS"))),
+                ("kind", "config"),
+                ("required", False),
             ),
         )
     )

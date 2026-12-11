@@ -18,7 +18,12 @@ from enum import Enum
 
 from aart_cli.authoring.skeleton import GENERATED_KINDS
 from aart_cli.domain.configuration_files import configuration_value_problem
-from aart_cli.domain.inputs import SKIPPED_INPUT, InputValidation, validate_config_value
+from aart_cli.domain.inputs import (
+    SKIPPED_INPUT,
+    InputChoices,
+    InputValidation,
+    validate_config_value,
+)
 from aart_cli.domain.publication import RegistryCommitOrigin, suggested_publication_branch
 from aart_cli.domain.registry import RegistryContentMode
 
@@ -69,7 +74,9 @@ __all__ = [
     "ConsumerUiEventKind",
     "ConsumerUiState",
     "CONFIG_CONTINUE_ROW",
+    "CONFIG_OPTION_SEPARATOR",
     "CONFIG_SET_LATER_ROW",
+    "config_option_row",
     "InstallationConfigDraft",
     "InstallationConfigField",
     "KeyBinding",
@@ -171,9 +178,14 @@ class ConsumerUiEventKind(str, Enum):
     EDIT_ADOPTION_NAME = "edit-adoption-name"
     EDIT_PUBLICATION_BRANCH = "edit-publication-branch"
     EDIT_INSTALL_CONFIG = "edit-install-config"
+    #: Space on an option row of the Required Inputs form, and `[d]` on a changed field (§220).
+    TOGGLE_INSTALL_CHOICE = "toggle-install-choice"
+    RESET_INSTALL_CONFIG = "reset-install-config"
     EDIT_CONFIGURATION = "edit-configuration"
     #: Enter on a 07b secret row, and the adapter's answer: whether the store now asks for it.
     REQUEST_SECRET = "request-secret"
+    #: `[e]` on a screen that shows the plan's config values: open the form on them (D-547).
+    EDIT_VALUES = "edit-values"
     SECRET_ASKED = "secret-asked"
 
 
@@ -265,6 +277,13 @@ class SourceDraft:
 CONFIG_CONTINUE_ROW = "<continue>"
 #: Screen 07's first row (§172.3): leave every value without an answer as `AART_NOT_SET`, and go on.
 CONFIG_SET_LATER_ROW = "<set-later>"
+#: Between a field's row and the option an input with `choices` draws as a row of its own (§220).
+#: Neither an owner nor an input id can hold two tabs.
+CONFIG_OPTION_SEPARATOR = "\t\t"
+
+
+def config_option_row(field_row: str, value: str) -> str:
+    return f"{field_row}{CONFIG_OPTION_SEPARATOR}{value}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -277,10 +296,13 @@ class InstallationConfigField:
 
     id: str
     value: str = ""
-    validation: InputValidation | None = None
+    validation: InputValidation | InputChoices | None = None
     accepted: bool = False
     owner: str = ""
     required: bool = True
+    default: str | None = None
+    #: Whether the person changed it: an untouched default is accepted by Continue (§172.4).
+    touched: bool = False
 
     def __post_init__(self) -> None:
         if (
@@ -289,11 +311,16 @@ class InstallationConfigField:
             or any(character in self.id for character in "\r\n")
             or not isinstance(self.value, str)
             or any(character in self.value for character in "\r\n")
-            or not (self.validation is None or isinstance(self.validation, InputValidation))
+            or not (
+                self.validation is None
+                or isinstance(self.validation, (InputValidation, InputChoices))
+            )
             or not isinstance(self.accepted, bool)
             or not isinstance(self.owner, str)
             or any(character in self.owner for character in "\r\n\t")
             or not isinstance(self.required, bool)
+            or not (self.default is None or isinstance(self.default, str))
+            or not isinstance(self.touched, bool)
         ):
             raise ValueError("installation config field is invalid")
 
@@ -304,16 +331,53 @@ class InstallationConfigField:
         return f"{self.owner}\t{self.id}" if self.owner else self.id
 
     @property
+    def choices(self) -> InputChoices | None:
+        return self.validation if isinstance(self.validation, InputChoices) else None
+
+    @property
+    def rows(self) -> tuple[str, ...]:
+        """The screen rows the field takes: one, or one per option (§220)."""
+
+        if self.choices is None:
+            return (self.row,)
+        return tuple(config_option_row(self.row, value) for value in self.choices.values)
+
+    @property
+    def _unchosen(self) -> bool:
+        return self.choices is not None and not self.choices.multiple and not self.value
+
+    @property
     def problem(self) -> str | None:
+        if self._unchosen:
+            return "choose one option"
+        if not self.required and not self.value:
+            # D-548: empty is a valid answer for an optional field (what `empty_means` says, or the
+            # artifact's own default); there is nothing to refuse.
+            return None
         return configuration_value_problem(self.value) or validate_config_value(
             self.validation, self.value
         )
 
     @property
     def unset(self) -> bool:
-        """An optional field nobody filled in, which is complete and is not an answer."""
+        """An optional field nobody filled in, which is complete and is not an answer.
 
-        return not self.required and not self.value
+        A single choice with no option is not left that way: only Set later passes it (§172.3).
+        """
+
+        return not self.required and not self.value and (self.accepted or not self._unchosen)
+
+    @property
+    def answered(self) -> bool:
+        """Accepted by Enter, or a default nobody touched, which Continue accepts (§172.4)."""
+
+        return self.accepted or (not self.touched and self.value == self.default)
+
+    @property
+    def changed(self) -> bool:
+        """Whether there is a declared default to go back to."""
+
+        return self.default is not None and self.value != self.default
 
 
 @dataclass(frozen=True, slots=True)
@@ -331,13 +395,57 @@ class InstallationConfigDraft:
     @property
     def ready(self) -> bool:
         return bool(self.fields) and all(
-            item.unset or (item.accepted and item.problem is None) for item in self.fields
+            item.unset or (item.answered and item.problem is None) for item in self.fields
         )
 
     @property
     def answers(self) -> tuple[tuple[str, str], ...]:
+        """What was accepted. A preparation made before the form is submitted sends only this,
+        so a default nobody has seen yet does not answer the form for them."""
+
         return tuple(
             (item.row, item.value) for item in self.fields if item.accepted and not item.unset
+        )
+
+    def submit(self) -> "InstallationConfigDraft":
+        """Continue: every untouched default is accepted as it stands (§172.4)."""
+
+        return InstallationConfigDraft(
+            tuple(replace(item, accepted=True) if item.answered else item for item in self.fields)
+        )
+
+    def field_at(self, row: str) -> InstallationConfigField | None:
+        """The field a screen row belongs to: its own row, or one of its option rows."""
+
+        return next((item for item in self.fields if row == item.row or row in item.rows), None)
+
+    def toggle(self, row: str) -> "InstallationConfigDraft":
+        """Space on an option row: tick or untick it, or select it where one is chosen (§220)."""
+
+        field = self.field_at(row)
+        if field is None or field.choices is None or row not in field.rows:
+            raise ValueError(f"installation config has no option {row}")
+        option = field.choices.values[field.rows.index(row)]
+        if not field.choices.multiple:
+            return self.edit(field.row, option)
+        held = field.choices.parts(field.value)
+        chosen = {value for value in field.choices.values if value in held} ^ {option}
+        return self.edit(
+            field.row, ",".join(value for value in field.choices.values if value in chosen)
+        )
+
+    def reset(self, identifier: str) -> "InstallationConfigDraft":
+        """Back to the declared default, and as untouched as the form opened it."""
+
+        if all(item.row != identifier or item.default is None for item in self.fields):
+            raise ValueError(f"installation config has no default for {identifier}")
+        return InstallationConfigDraft(
+            tuple(
+                replace(item, value=item.default or "", accepted=False, touched=False)
+                if item.row == identifier
+                else item
+                for item in self.fields
+            )
         )
 
     def value(self, identifier: str) -> str:
@@ -357,7 +465,9 @@ class InstallationConfigDraft:
             raise ValueError(f"installation config has no field {identifier}")
         return InstallationConfigDraft(
             tuple(
-                replace(item, value=value, accepted=False) if item.row == identifier else item
+                replace(item, value=value, accepted=False, touched=True)
+                if item.row == identifier
+                else item
                 for item in self.fields
             )
         )
@@ -513,6 +623,8 @@ class ConsumerUiEvent:
     selection_identity: str = ""
     review_digest: str = ""
     config_draft: InstallationConfigDraft | None = None
+    #: The values the reviewed plan holds, as the form would show them (D-547).
+    edit_draft: InstallationConfigDraft | None = None
     registry_commit_subject: str = ""
     #: The artifact×harness pairs an install was prepared for, which 05 adopts while it has none.
     pairs: tuple[str, ...] = ()
@@ -545,6 +657,10 @@ class ConsumerUiEvent:
             or (
                 self.config_draft is not None
                 and not isinstance(self.config_draft, InstallationConfigDraft)
+            )
+            or (
+                self.edit_draft is not None
+                and not isinstance(self.edit_draft, InstallationConfigDraft)
             )
         ):
             raise ValueError("consumer UI event is invalid")
@@ -824,6 +940,12 @@ class ConsumerUiState:
     #: summary of the immutable plan.
     config_draft: InstallationConfigDraft = InstallationConfigDraft()
     config_form_active: bool = False
+    #: What the reviewed plan holds, as the form would show it: `[e]` opens the form on it, and
+    #: leaving the form without Continue goes back to it (D-547).
+    edit_draft: InstallationConfigDraft = InstallationConfigDraft()
+    #: The text field being typed into since the cursor reached it. While it is, `d` is a letter
+    #: of the value; once the cursor has moved, it resets a changed field to its default (§220).
+    typed_row: str = ""
     #: The form was submitted for the harnesses chosen on 05 (D-380). The install then goes
     #: forward from it and 05 no longer offers the harness, until a Back to 05 makes it a choice.
     inputs_submitted: bool = False
@@ -885,6 +1007,7 @@ class ConsumerUiState:
             or self.harness_column < 0
             or not isinstance(self.config_draft, InstallationConfigDraft)
             or not isinstance(self.config_form_active, bool)
+            or not isinstance(self.edit_draft, InstallationConfigDraft)
             or not isinstance(self.inputs_submitted, bool)
             or not isinstance(self.install_default, bool)
             or not _mismatches_valid(self.default_path_mismatches)
@@ -1273,6 +1396,24 @@ def _back(state: ConsumerUiState) -> tuple[ConsumerUiState, tuple[ConsumerUiComm
     # -- Installing, and Ready still asking to confirm. Leaving goes where Done does.
     if state.session.screen is ConsumerScreen.SUCCESS:
         return _navigate(state, ConsumerScreen.MARKETPLACE)
+    if _editing_values(state):
+        # D-547: the form `[e]` opened is left as it was entered, with nothing changed and the
+        # plan still valid. It returns to the screen it was opened from.
+        closed = replace(
+            state,
+            config_draft=state.edit_draft,
+            config_form_active=False,
+            typed_row="",
+            rows=(),
+            cursor=0,
+            quit_pending=False,
+        )
+        if state.session.history and state.session.history[-1] in _EDIT_ORIGINS:
+            session = state.session.back()
+            return replace(closed, session=session), (
+                ConsumerUiCommand(ConsumerUiCommandKind.LOAD_SCREEN, session.screen),
+            )
+        return closed, ()
     owner = _OWNING_DASHBOARD.get(state.session.screen)
     if owner is not None and owner in state.session.history:
         session = state.session.navigate(owner)
@@ -1668,6 +1809,7 @@ def _request_action(
     ):
         if not state.config_draft.ready:
             return state, ()
+        state = replace(state, config_draft=state.config_draft.submit())
         # The form is entered from screen 05 once the harness is chosen (#50) and is not part of
         # its later summary route. Returning to 05 rewinds over the form, so Review -> Required
         # Inputs remains a forward step over the immutable plan rather than back into the form.
@@ -1716,6 +1858,7 @@ def _request_action(
     ):
         if not state.config_draft.ready:
             return state, ()
+        state = replace(state, config_draft=state.config_draft.submit())
         # §161: 16 asks only what the new version needs and the installation does not hold. The
         # answers prepare the same update again, and 16 then shows its review.
         session = replace(
@@ -2138,6 +2281,8 @@ def _action_prepared(
         selection_identity=event.selection_identity or None,
         review_digest=event.review_digest,
     )
+    if action in (ConsumerActionKind.INSTALL, ConsumerActionKind.UPDATE):
+        state = replace(state, edit_draft=event.edit_draft or InstallationConfigDraft())
     if action is ConsumerActionKind.INSTALL and on_path and event.screen is not None:
         # §173.7: the Settings plan goes on to 07b or Ready; 05 only if it left a choice open.
         reviewed = replace(
@@ -2518,6 +2663,59 @@ def reduce_consumer_ui(
     return reduced, commands
 
 
+#: The screens `[e]` opens the form from by moving to 07; 07 and 16 hold the form themselves.
+_EDIT_ORIGINS = (ConsumerScreen.READY,)
+
+
+def _editing_values(state: ConsumerUiState) -> bool:
+    """The open form is `[e]`'s: a plan was reviewed, where the form before review has none."""
+
+    return (
+        state.config_form_active
+        and state.session.screen in _INPUT_FORMS
+        and state.session.review_digest is not None
+    )
+
+
+def edit_values_offered(state: ConsumerUiState) -> bool:
+    """`[e]` is offered where a reviewed plan's config values are shown and it holds some (D-547)."""
+
+    return (
+        not state.config_form_active
+        and state.session.review_digest is not None
+        and bool(state.edit_draft.fields)
+        and state.action in (ConsumerActionKind.INSTALL, ConsumerActionKind.UPDATE)
+        and state.session.screen in (*_INPUT_FORMS, *_EDIT_ORIGINS)
+    )
+
+
+def _edit_values(state: ConsumerUiState) -> tuple[ConsumerUiState, tuple[ConsumerUiCommand, ...]]:
+    if not edit_values_offered(state):
+        return state, ()
+    session = state.session
+    commands: tuple[ConsumerUiCommand, ...] = ()
+    if session.screen in _EDIT_ORIGINS:
+        # Pushed rather than navigated: a return to 07 already in the history would rewind past
+        # the screen the form was opened from, and Esc has to come back to it.
+        session = replace(
+            session,
+            screen=ConsumerScreen.REQUIRED_INPUTS,
+            history=(*session.history, session.screen),
+        )
+        commands = (ConsumerUiCommand(ConsumerUiCommandKind.LOAD_SCREEN, session.screen),)
+    return replace(
+        state,
+        session=session,
+        config_draft=state.edit_draft,
+        config_form_active=True,
+        typed_row="",
+        rows=(),
+        cursor=0,
+        help_visible=False,
+        quit_pending=False,
+    ), commands
+
+
 def _reduce(
     state: ConsumerUiState, event: ConsumerUiEvent
 ) -> tuple[ConsumerUiState, tuple[ConsumerUiCommand, ...]]:
@@ -2532,7 +2730,7 @@ def _reduce(
     if event.kind is ConsumerUiEventKind.SET_ROWS:
         return _set_rows(state, event.rows)
     if event.kind is ConsumerUiEventKind.MOVE:
-        return _move(state, event.text)
+        return _move(replace(state, typed_row="") if state.typed_row else state, event.text)
     if event.kind is ConsumerUiEventKind.MOVE_COLUMN:
         return _move_column(state, event.text)
     if event.kind is ConsumerUiEventKind.SET_SELECTION:
@@ -2558,6 +2756,8 @@ def _reduce(
             session=replace(state.session, review_digest=None),
             quit_pending=False,
         ), ()
+    if event.kind is ConsumerUiEventKind.EDIT_VALUES:
+        return _edit_values(state)
     if event.kind is ConsumerUiEventKind.REQUEST_SECRET:
         if (
             state.session.screen is not ConsumerScreen.INSTALL_CREDENTIALS
@@ -2590,6 +2790,24 @@ def _reduce(
                 review_digest=event.review_digest,
             )
         return replace(state, session=session, asked_secrets=(*held, event.key)), ()
+    if event.kind is ConsumerUiEventKind.TOGGLE_INSTALL_CHOICE:
+        field = state.config_draft.field_at(event.key)
+        if not input_form_open(state) or field is None or event.key not in field.rows:
+            return state, ()
+        return replace(
+            state, config_draft=state.config_draft.toggle(event.key), quit_pending=False
+        ), ()
+    if event.kind is ConsumerUiEventKind.RESET_INSTALL_CONFIG:
+        if not input_form_open(state) or all(
+            item.row != event.key or item.default is None for item in state.config_draft.fields
+        ):
+            return state, ()
+        return replace(
+            state,
+            config_draft=state.config_draft.reset(event.key),
+            typed_row="",
+            quit_pending=False,
+        ), ()
     if event.kind is ConsumerUiEventKind.EDIT_INSTALL_CONFIG:
         if (
             input_form_open(state)
@@ -2607,19 +2825,26 @@ def _reduce(
             return state, ()
         if event.accepted is True:
             edited_config = state.config_draft.accept(event.key)
-            if not any(item.row == event.key and item.accepted for item in edited_config.fields):
+            accepted = next(item for item in edited_config.fields if item.row == event.key)
+            if not accepted.accepted:
                 return replace(state, config_draft=edited_config, quit_pending=False), ()
+            # On past the whole field: past every option row of one with choices (§220).
+            last = accepted.rows[-1]
+            here = state.rows.index(last) if last in state.rows else state.cursor
             return (
                 replace(
                     state,
                     config_draft=edited_config,
-                    cursor=(state.cursor + 1) % max(len(state.rows), 1),
+                    cursor=(here + 1) % max(len(state.rows), 1),
+                    typed_row="",
                     quit_pending=False,
                 ),
                 (),
             )
         edited_config = state.config_draft.edit(event.key, event.text)
-        return replace(state, config_draft=edited_config, quit_pending=False), ()
+        return replace(
+            state, config_draft=edited_config, typed_row=event.key, quit_pending=False
+        ), ()
     if event.kind is ConsumerUiEventKind.EDIT_CONFIGURATION:
         if state.session.screen is not ConsumerScreen.CONFIGURATION_VALUE or all(
             item.id != event.key for item in state.configuration_draft.fields
@@ -3056,7 +3281,8 @@ def _form_text_rows(state: ConsumerUiState) -> frozenset[str] | None:
         return frozenset(item.id for item in state.configuration_draft.fields)
     if screen in _INPUT_FORMS:
         return (
-            frozenset(item.row for item in state.config_draft.fields)
+            # An input with `choices` takes no typed text: its rows are its options (§220).
+            frozenset(item.row for item in state.config_draft.fields if item.choices is None)
             if state.config_form_active
             else None
         )
@@ -3075,6 +3301,15 @@ def input_form_open(state: ConsumerUiState) -> bool:
     """Whether the Required Inputs form is what the screen shows, on 07 or on 16."""
 
     return state.config_form_active and state.session.screen in _INPUT_FORMS
+
+
+def _resettable(state: ConsumerUiState, row: str) -> InstallationConfigField | None:
+    """The field `[d]` would reset from this row, if any (§220)."""
+
+    field = state.config_draft.field_at(row) if input_form_open(state) else None
+    if field is None or not field.changed:
+        return None
+    return None if field.choices is None and state.typed_row == row else field
 
 
 #: Screen 52's submit row. Every row between the text fields and this one is a member.
@@ -3264,6 +3499,8 @@ def key_bindings(
         for binding in _SCREEN_BINDINGS.get(state.session.screen, ())
         if _binding_enabled(binding, state)
     ]
+    if edit_values_offered(state):
+        bindings.append(KeyBinding("e", "Edit values"))
     keys = {binding.key.lower() for binding in bindings}
     text_rows = _form_text_rows(state)
     typing = typing_text(state)
@@ -3278,12 +3515,22 @@ def key_bindings(
             bindings.append(KeyBinding("Type", "Edit"))
             bindings.append(KeyBinding("Backspace", "Delete"))
         toggling = state.current_row == _FORM_TOGGLE_ROWS.get(state.session.screen)
-        if toggling and acts(" "):
+        option_of = (
+            state.config_draft.field_at(state.current_row) if input_form_open(state) else None
+        )
+        if option_of is not None and option_of.choices is not None and acts(" "):
+            toggling = True
+            bindings.append(
+                KeyBinding("Space", "Toggle" if option_of.choices.multiple else "Select")
+            )
+        elif toggling and acts(" "):
             bindings.append(KeyBinding("Space", _FORM_TOGGLE_LABELS[state.session.screen]))
         elif _collection_member_row(state) and acts(" "):
             toggling = True
             label = "Leave out" if state.current_row in state.selection else "Include"
             bindings.append(KeyBinding("Space", label))
+        if _resettable(state, state.current_row) is not None:
+            bindings.append(KeyBinding("d", "Reset to default"))
         if acts("enter"):
             label = "Next" if typing or toggling else "Continue"
             if state.current_row == CONFIG_SET_LATER_ROW:
@@ -3533,6 +3780,9 @@ def key_event(
         # §172.6: a secret row is marked for the store to ask while installing; nothing is typed.
         return ConsumerUiEvent(ConsumerUiEventKind.REQUEST_SECRET, key=cursor or state.current_row)
 
+    if key == "e" and edit_values_offered(state):
+        return ConsumerUiEvent(ConsumerUiEventKind.EDIT_VALUES)
+
     if input_form_open(state):
         row = cursor or state.current_row
         if key == "escape":
@@ -3555,21 +3805,32 @@ def key_event(
                     if state.config_draft.ready
                     else None
                 )
-            if any(item.row == row for item in state.config_draft.fields):
+            field = state.config_draft.field_at(row)
+            if field is not None:
                 return ConsumerUiEvent(
                     ConsumerUiEventKind.EDIT_INSTALL_CONFIG,
-                    key=row,
+                    key=field.row,
                     accepted=True,
                 )
             return None
-        if any(item.row == row for item in state.config_draft.fields) and key == "backspace":
+        field = state.config_draft.field_at(row)
+        if field is None:
+            return None
+        if key == "d" and _resettable(state, row) is not None:
+            return ConsumerUiEvent(ConsumerUiEventKind.RESET_INSTALL_CONFIG, key=field.row)
+        if field.choices is not None:
+            # §220: the options are all there is; nothing is typed.
+            if key == " ":
+                return ConsumerUiEvent(ConsumerUiEventKind.TOGGLE_INSTALL_CHOICE, key=row)
+            return None
+        if key == "backspace":
             return ConsumerUiEvent(
                 ConsumerUiEventKind.EDIT_INSTALL_CONFIG,
                 key=row,
-                text=state.config_draft.value(row)[:-1],
+                text=field.value[:-1],
             )
-        if any(item.row == row for item in state.config_draft.fields) and key.isprintable():
-            value = key if len(key) > 1 else state.config_draft.value(row) + key
+        if key.isprintable():
+            value = key if len(key) > 1 else field.value + key
             return ConsumerUiEvent(
                 ConsumerUiEventKind.EDIT_INSTALL_CONFIG,
                 key=row,

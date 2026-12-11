@@ -129,7 +129,7 @@ depends_on = ["aart_cli.install_state"]
 
 [[modules]]
 path = "aart_cli.protocol"
-depends_on = ["aart_cli.domain", "aart_cli.setup", "aart_cli.model"]
+depends_on = ["aart_cli", "aart_cli.domain", "aart_cli.setup", "aart_cli.model"]
 
 [[modules]]
 path = "aart_cli.receipt_service"

@@ -27,6 +27,7 @@ from aart_cli.domain.inputs import (
     InputValueSource,
     PromptedConfigValue,
     RuntimeInput,
+    normalize_config_value,
     validate_config_value,
 )
 from aart_cli.domain.installation_owner import InstallationOwner
@@ -358,6 +359,8 @@ def copy_artifact_answers(
         if value is None and skip_unanswered and field.input.required:
             value = SKIPPED_INPUT
         if value is not None:
+            # §220: however the options were typed, they are stored in the manifest's order.
+            value = normalize_config_value(field.input.rule, value)
             copied.append(OwnedInputSource(owner, PromptedConfigValue(field.input.id, value)))
     return tuple(copied)
 
@@ -384,9 +387,10 @@ def retained_input_sources(
         if (
             value is None
             or value == SKIPPED_INPUT
-            or validate_config_value(field.input.validation, value) is not None
+            or validate_config_value(field.input.rule, value) is not None
         ):
             continue
+        value = normalize_config_value(field.input.rule, value)
         try:
             kept.append(OwnedInputSource(field.owner, PromptedConfigValue(field.input.id, value)))
         except ValueError:

@@ -35,6 +35,7 @@ from aart_cli.domain.inputs import (
     SKIPPED_INPUT,
     BoundInputs,
     ConfigInput,
+    InputChoices,
     InputValidation,
     PersistedConfigValue,
     PolicyProvidedValue,
@@ -43,6 +44,7 @@ from aart_cli.domain.inputs import (
     SecretInput,
     SecretProviderReference,
     binding_kind,
+    config_value_data,
     validate_config_value,
 )
 from aart_cli.domain.installation_owner import InstallationOwner, compose_installation_key
@@ -940,12 +942,14 @@ class ConfigInputView:
     #: The domain validation rule is retained for an interactive adapter. It is deliberately
     #: omitted from serialized output: the public projection already carries its human hint, while
     #: the form needs the actual rule to refuse every invalid value rather than reimplement it.
-    validation: InputValidation | None = None
+    validation: InputValidation | InputChoices | None = None
     #: Which installation is being asked (D-353). Two rows may share `id` -- one artifact on two
     #: harnesses is two installations and therefore two questions -- so `id` is no longer a row key.
     owner: str = ""
     #: The declaring artifact's documentation link (§197), shown wherever this value is asked for.
     documentation: str | None = None
+    #: What leaving this value empty means to the artifact (§220).
+    empty_means: str | None = None
 
     @property
     def row(self) -> str:
@@ -1102,9 +1106,10 @@ def project_required_inputs(
                 None if bound is None else _config_current(bound.source),
                 bound is not None,
                 None if bound is None else _source_name(bound.source),
-                runtime_input.validation,
+                runtime_input.rule,
                 owner,
                 documentation,
+                None if guidance is None else guidance.empty_means,
             )
         )
     return tuple(projected)
@@ -1334,7 +1339,8 @@ def _input_to_data(input_view: InputView) -> dict[str, object]:
         **common,
         "configured": input_view.configured,
         "current": input_view.current,
-        "default": input_view.default,
+        # §220: `default`, `is_default` and, when declared, `empty_means`.
+        **config_value_data(input_view.current, input_view.default, input_view.empty_means),
         "example": input_view.example,
         "kind": "config",
         "source": input_view.source,
@@ -1549,10 +1555,22 @@ class ConfigurationFileView:
     #: because three harnesses are three files that all carry it. Empty where the record names no
     #: owner, and `row` is then the coordinate.
     installation: str = ""
+    #: What each declared input says about itself: (input, default, empty_means). It is what lets a
+    #: screen say `(default)` and `(empty: …)` as `consume inputs list` does, and list an input
+    #: that holds no value (D-550). Empty where the declarations could not be read.
+    marks: tuple[tuple[str, str | None, str | None], ...] = ()
 
     def __post_init__(self) -> None:
         if (
-            not isinstance(self.coordinate, str)
+            not isinstance(self.marks, tuple)
+            or any(
+                not isinstance(item, tuple)
+                or len(item) != 3
+                or not isinstance(item[0], str)
+                or any(not isinstance(part, (str, type(None))) for part in item[1:])
+                for item in self.marks
+            )
+            or not isinstance(self.coordinate, str)
             or not self.coordinate
             or not isinstance(self.harness, str)
             or not self.harness
