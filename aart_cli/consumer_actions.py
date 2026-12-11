@@ -33,6 +33,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from typing import Callable, Literal, Protocol
 
+from aart_cli.application.artifact_account import change_check_lines, change_review_line
 from aart_cli.application.consumer_session import ConsumerMachine, InstalledInspection
 from aart_cli.application.consumer_ui import (
     AUTHORING_SOURCE_KINDS,
@@ -184,6 +185,7 @@ from aart_cli.domain.selection import (
     VersionConstraint,
 )
 from aart_cli.domain.telemetry import BATCH_PATH, automated
+from aart_cli.io.artifact_account import InstalledAccount, installed_account, observe_sign_in
 from aart_cli.io.author_operations import check_workspace, new_artifact, select_workspace
 from aart_cli.io.configured_configuration_action import (
     PreparedConfiguredConfiguration,
@@ -231,6 +233,7 @@ from aart_cli.io.maintainer_sync import (
 )
 from aart_cli.io.maintainer_views import read_maintainer_views
 from aart_cli.io.object_store import read_object
+from aart_cli.io.receipt_store import LocalReceiptStore
 from aart_cli.io.registry_adoption import (
     AdoptedArtifact,
     AdoptionUpstreamCheck,
@@ -303,6 +306,14 @@ def _why(error: BaseException) -> str:
     said = " ".join(str(error).split())
     named = f"{type(error).__name__}: {said}" if said else type(error).__name__
     return named if len(named) <= 200 else named[:199] + "…"
+
+
+def _sign_in_review(accounts: tuple[InstalledAccount, ...]) -> tuple[str, ...]:
+    """The review's line for each installation that keeps its own sign-in (D-559)."""
+
+    return tuple(
+        change_review_line(str(item.record.coordinate).partition("@")[0]) for item in accounts
+    )
 
 
 def _lines(*messages: str) -> tuple[str, ...]:
@@ -954,6 +965,9 @@ class LocalConsumerActions:
         #: review and its confirmation cannot execute a project plan as a user install.
         self._pending_host: InstallationHost | None = None
         self._data_root = data_root
+        #: The installations that keep their own sign-in which the reviewed change touches, with the
+        #: review digest they were found for: asked `status` after that change is made (D-559).
+        self._sign_in_watch: tuple[str, tuple[InstalledAccount, ...]] = ("", ())
         self._completion_factory = completion_factory
         self._registry_connection = registry_connection
         self._registry_refresh = registry_refresh
@@ -3014,8 +3028,10 @@ class LocalConsumerActions:
             pair_scopes if chosen else (),
         )
         self._pending_action = command.action
+        accounts = self._install_accounts(command, reviewed, previous_receipts, chosen)
+        self._sign_in_watch = (str(reviewed.review_digest), accounts)
         return ConsumerActionUpdate(
-            self.source(plan=plan),
+            self.source(plan=plan, notice=_sign_in_review(accounts)),
             ConsumerUiEvent(
                 ConsumerUiEventKind.ACTION_PREPARED,
                 action=command.action,
@@ -3216,14 +3232,91 @@ class LocalConsumerActions:
         self._pending_host = host.value
         self._pending = prepared.value
         self._pending_action = command.action
+        digest = str(prepared.value.review_digest)
+        accounts = self._accounts_where(
+            lambda record: (
+                record.coordinate == inspected.value[0].record.coordinate
+                and record.receipt.owner == inspected.value[0].record.receipt.owner
+            )
+        )
+        self._sign_in_watch = (digest, accounts)
         return ConsumerActionUpdate(
-            self.source(lifecycle=project_lifecycle_plan(prepared.value.plan)),
+            self.source(
+                lifecycle=project_lifecycle_plan(prepared.value.plan),
+                notice=_sign_in_review(accounts),
+            ),
             ConsumerUiEvent(
                 ConsumerUiEventKind.ACTION_PREPARED,
                 action=command.action,
-                review_digest=str(prepared.value.review_digest),
+                review_digest=digest,
             ),
         )
+
+    def _install_accounts(
+        self,
+        command: ConsumerUiCommand,
+        reviewed: PreparedConfiguredInstallation,
+        previous_receipts: tuple[tuple[ArtifactCoordinate, ArtifactReceipt], ...],
+        chosen: tuple[str, ...],
+    ) -> tuple[InstalledAccount, ...]:
+        """The installed installations an install or update that carries config values touches.
+
+        An update touches the installations it replaces; an install, those of the same artifact in
+        the harnesses it was reviewed for. Without any config value in the command, nothing is
+        said: aart-cli does not guess which changes matter to a sign-in (D-559).
+        """
+
+        if not command.config_answers or reviewed.action is None:
+            return ()
+        if previous_receipts:
+            owners = {
+                (str(coordinate).partition("@")[0], getattr(receipt, "owner", None))
+                for coordinate, receipt in previous_receipts
+            }
+            return self._accounts_where(
+                lambda record: (
+                    (str(record.coordinate).partition("@")[0], record.receipt.owner) in owners
+                )
+            )
+        coordinates = {
+            str(item.version.coordinate).partition("@")[0]
+            for item in reviewed.draft.selection.artifacts
+        }
+        return self._accounts_where(
+            lambda record: (
+                str(record.coordinate).partition("@")[0] in coordinates
+                and record.receipt.owner is not None
+                and record.receipt.owner.harness in chosen
+            )
+        )
+
+    def _accounts_where(
+        self, wanted: Callable[[InstalledRecord], bool]
+    ) -> tuple[InstalledAccount, ...]:
+        """Edge: the installed installations that keep their own sign-in and satisfy `wanted`."""
+
+        if self._data_root is None:
+            return ()
+        records = LocalReceiptStore(f"{self._data_root}/state").installations()
+        if isinstance(records, Err):
+            return ()
+        found = (installed_account(item, self._data_root) for item in records.value if wanted(item))
+        return tuple(item for item in found if item is not None)
+
+    def _sign_in_notice(self, digest: str) -> tuple[str, ...]:
+        """Edge: after the reviewed change, ask `status` of each installation it may have signed
+        out and say what came back. Nothing here can undo or fail the change (D-559)."""
+
+        held, accounts = self._sign_in_watch
+        self._sign_in_watch = ("", ())
+        if held != digest or not accounts:
+            return ()
+        try:
+            return tuple(
+                line for item in accounts for line in change_check_lines(observe_sign_in(item))
+            )
+        except Exception as error:  # noqa: BLE001 - the change is recorded whatever this does
+            return (f"the sign-in could not be checked: {_why(error)}",)
 
     def _launcher_reading(
         self, inspection: InstalledInspection, description: InstallDescription, input_id: InputId
@@ -4070,6 +4163,7 @@ class LocalConsumerActions:
             transaction=receipt,
             pending_setup=completed.value.pending_setup,
             mcp_test=after.test,
+            notice=self._sign_in_notice(str(pending.prepared.review_digest)),
         )
 
     # -- the optional test after an installation (§170.4) ------------------- #
@@ -4414,7 +4508,11 @@ class LocalConsumerActions:
         if isinstance(completed, Err):
             return self._failed(command, _refusal(completed.diagnostics))
         self._machine = completed.value.machine
-        return self._recorded(command, completed.value.recorded.receipt.recorded_at)
+        return self._recorded(
+            command,
+            completed.value.recorded.receipt.recorded_at,
+            notice=self._sign_in_notice(str(pending.review_digest)),
+        )
 
     def _execute_uninstall(
         self, command: ConsumerUiCommand, pending: PreparedConfiguredUninstall

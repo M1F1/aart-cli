@@ -37,7 +37,12 @@ from .application.credentials_and_variables import (
     reinstall_command,
     select_installations,
 )
-from .commands._artifact_account import installation_sign_ins
+from .commands._artifact_account import (
+    change_check,
+    change_review,
+    installation_accounts,
+    installation_sign_ins,
+)
 from .consumer_actions import LocalConsumerActions
 from .domain.inputs import (
     ConfigInput,
@@ -368,6 +373,17 @@ def _sign_ins(request: Request, keys: frozenset[str]) -> dict[str, SignInView]:
     }
 
 
+def _accounts(request: Request, key: str):
+    """Edge: the installation, as one of the artifacts that keep their own sign-in, or none."""
+
+    from .commands._configured_runtime import load_runtime_configuration
+
+    runtime = load_runtime_configuration(request, content_required=False)
+    if isinstance(runtime, Err):
+        return ()
+    return installation_accounts(runtime.value.paths.data_root, frozenset({key}))
+
+
 def _notice(update) -> tuple[str, ...]:
     return tuple(update.source.screens.notice)
 
@@ -503,12 +519,17 @@ def _set(request: Request, actions: LocalConsumerActions, inputs: InstallationIn
         "path": path,
         "launcher_rewritten": rewritten,
     }
+    accounts = _accounts(request, key)
+    sign_in_review = change_review(accounts)
+    if sign_in_review:
+        review["sign_in_review"] = " ".join(sign_in_review)
     lines = (
         f"Change {input_id} of {describe_installation(key)}",
         f"  from: {config_review_from(before, default)}",
         f"  to:   {said_to}",
         f"  file: {path}",
         *(("  launcher: rewritten to read this input",) if rewritten else ()),
+        *sign_in_review,
         f"review_digest: {digest}",
     )
     if not request.yes:
@@ -527,6 +548,9 @@ def _set(request: Request, actions: LocalConsumerActions, inputs: InstallationIn
         return _common.OK
     _confirmed(request, digest, review)
     executed = _executed(actions, ConsumerActionKind.CONFIGURE, digest)
+    # After the change, whatever it did to the sign-in: `status` is asked, and a status that does
+    # not answer is said so. The change is recorded either way (D-559).
+    checked, check_lines = change_check(accounts) if accounts else ([], ())
     _emit(
         request,
         {
@@ -537,8 +561,9 @@ def _set(request: Request, actions: LocalConsumerActions, inputs: InstallationIn
             "review_digest": digest,
             "recorded_at": executed.event.text,
             **review,
+            **({"sign_in": checked[0]} if checked else {}),
         },
-        (f"Changed {input_id} of {describe_installation(key)} to {said_to}.",),
+        (f"Changed {input_id} of {describe_installation(key)} to {said_to}.", *check_lines),
     )
     return _common.OK
 

@@ -14049,3 +14049,24 @@ optional value, and asks before dropping a change.
 - **Evidence.** `tests/config_value_edit_tui_test.py`, which drives the real shell and adapter from
   22 to the written configuration file. Targeted mutation: making the field always required turned
   seven of its tests red.
+
+## D-559 — A config change of an installation with its own sign-in is reviewed and then checked
+
+Date: 2026-12-11. Amends §219 with INV-346.
+
+Changing `tools`, `tenant` or `client-id` of m365-mcp invalidates its sign-in, and nothing said so.
+aart-cli cannot know which inputs a sign-in depends on, so it neither guesses nor blocks:
+
+- **Review.** Every change to a config value of an installation whose artifact has an `account`
+  block says "<artifact> has its own sign-in; this change may need signing in again. aart-cli checks
+  after the change." (`change_review_line`). The CLI adds it to the `inputs set` review
+  (`sign_in_review` in `--json`); the TUI handler puts it in the review's notice (22d, update, install).
+- **After.** The installation's `status` is run through the code `doctor` and `setup` use
+  (`observe_sign_in`) and said by `change_check_lines`/`change_check_data` (`sign_in`, `checked`,
+  `command`). Not signed in gives the `consume setup ... --yes` command; a failed, timed-out or
+  unstartable `status` says "could not be checked", gives the same command and says the change is
+  done. The exit code and the change are unaffected.
+- **Install and update.** They are said and checked only when the command carries config answers
+  (`[e]`/the form): an update touches the installations it replaces, an install those of the same
+  artifact in its reviewed harnesses.
+- **Evidence.** `tests/config_change_sign_in_test.py` (a fake whose `status` depends on `tenant`).

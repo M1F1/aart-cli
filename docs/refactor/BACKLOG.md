@@ -5724,3 +5724,17 @@ Status: **open**, noncritical (found 2026-12-11 during D-558, with `python3 -m u
 `aart-cli maintain candidate promote` without its required arguments. Two
 `quality_gates_test.RedundantGateTest` tests find no redundant gate where they expect `integration`
 and the unit gate. Promotion: the next release gate run that shows them.
+
+## B-309 — A manifest field listing the inputs a sign-in depends on
+
+Status: **open**, noncritical (found 2026-12-11 during D-559). D-559 warns for every config change
+of an installation with an `account` block because aart-cli does not know which inputs the sign-in
+depends on. An `account.depends_on` list of input ids would allow a precise warning before the
+change, and none for an unrelated one. Promotion: a second artifact with its own sign-in.
+
+## B-310 — The TUI result offers no action that starts the setup flow
+
+Status: **open**, noncritical (D-559). The TUI has no screen that runs `consume setup`, so the
+result screen only names the command. Once one exists, the result should offer it. Also: where an
+install/update is followed by the post-install completion, its source replaces the sign-in notice;
+and an install's touched installations are matched by artifact and harness, not scope.

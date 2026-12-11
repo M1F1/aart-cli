@@ -13367,6 +13367,16 @@ code of `status`, `login` or `logout` and its own words for it.
 removed installation exactly when no installation of the same artifact remains on the machine,
 before its files are removed; a failed `logout` is reported and does not undo or block the removal.
 
+**INV-346 — A config change of an installation that keeps its own sign-in is reviewed and then
+checked.** aart-cli does not know which inputs a sign-in depends on and does not guess. The review
+of any change to a config value of such an installation (`consume inputs set`, screens 22a/22c/22d,
+the update screen's `[e]`, an install over an installation that is there) says: "<artifact> has
+its own sign-in; this change may need signing in again. aart-cli checks after the change." After
+the change aart-cli runs that installation's `status` and reports the answer; where it is not signed
+in, or `status` failed or timed out ("could not be checked"), the report gives
+`aart-cli consume setup <coordinate> --profile <h> --scope <s> [--project P] --yes`. The change
+stays done in every case. (Added 2026-12-11 by D-559.)
+
 # 220. A configuration value says what it is, and may be chosen from options
 
 Approved 2026-12-10, from installing m365-mcp: a default looked like something to fill in, an empty

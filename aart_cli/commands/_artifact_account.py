@@ -14,6 +14,9 @@ from typing import Callable, Iterable
 
 from aart_cli.application.artifact_account import (
     SignInView,
+    change_check_data,
+    change_check_lines,
+    change_review_line,
     login_command,
     shared_artifact,
     shared_sign_ins,
@@ -40,6 +43,9 @@ from aart_cli.io.terminal_briefing import terminal_present
 
 __all__ = [
     "account_installations",
+    "change_check",
+    "change_review",
+    "installation_accounts",
     "account_subjects",
     "installing_accounts",
     "shared_sign_in",
@@ -135,22 +141,49 @@ def setup_sign_in(
     return entries, ("Sign-in:", *lines) if lines else (), ok
 
 
-def installation_sign_ins(data_root: str, installations: frozenset[str]) -> tuple[SignInView, ...]:
-    """Edge: the sign-in of each of these installations whose artifact keeps its own (§219)."""
+def installation_accounts(
+    data_root: str, installations: frozenset[str]
+) -> tuple[InstalledAccount, ...]:
+    """Edge: each of these installations whose artifact keeps its own sign-in. Runs nothing."""
 
     records = LocalReceiptStore(os.path.join(data_root, "state")).installations()
     if isinstance(records, Err):
         return ()
-    return sign_in_views(
-        account_installations(
-            (
-                record
-                for record in records.value
-                if installation_key(record.coordinate, record.receipt.owner) in installations
-            ),
-            data_root,
-        )
+    return account_installations(
+        (
+            record
+            for record in records.value
+            if installation_key(record.coordinate, record.receipt.owner) in installations
+        ),
+        data_root,
     )
+
+
+def installation_sign_ins(data_root: str, installations: frozenset[str]) -> tuple[SignInView, ...]:
+    """Edge: the sign-in of each of these installations whose artifact keeps its own (§219)."""
+
+    return sign_in_views(installation_accounts(data_root, installations))
+
+
+def change_review(accounts: tuple[InstalledAccount, ...]) -> tuple[str, ...]:
+    """The review line of a config change for each installation that keeps its own sign-in."""
+
+    return tuple(
+        change_review_line(str(item.record.coordinate).partition("@")[0]) for item in accounts
+    )
+
+
+def change_check(
+    accounts: tuple[InstalledAccount, ...],
+) -> tuple[list[dict[str, object]], tuple[str, ...]]:
+    """Edge: ask `status` of each installation after a config change, and say what it answered.
+
+    Reuses what `doctor` and the setup flow run. Nothing it does can undo the change (D-559).
+    """
+
+    views = sign_in_views(accounts)
+    lines = tuple(line for view in views for line in change_check_lines(view))
+    return [change_check_data(view) for view in views], lines
 
 
 def sign_out_review(
