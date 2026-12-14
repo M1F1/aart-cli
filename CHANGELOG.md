@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.36.0](https://github.com/M1F1/aart-cli/compare/v0.35.0...v0.36.0) (2026-12-14)
+
+
+### Added
+
+* **inputs:** the post-install value editor has the install form's toggles, marks and reset, and a change to an artifact with its own sign-in says whether signing in again is needed ([c52e554](https://github.com/M1F1/aart-cli/commit/c52e554a7db4e26a0d3afde79e8e7952c34ef87e))
+
+
+### Fixed
+
+* **inputs:** consume inputs set shows a default as the value it changes from, and clearing a value that is already the default is not an error ([c52e554](https://github.com/M1F1/aart-cli/commit/c52e554a7db4e26a0d3afde79e8e7952c34ef87e))
+* **tui:** a value typed or ticked in the config form is the answer, Continue names what is missing, Esc asks before dropping edits, and Ready lists the values it will write ([c52e554](https://github.com/M1F1/aart-cli/commit/c52e554a7db4e26a0d3afde79e8e7952c34ef87e))
+* **usage:** a usage hook belongs to the aart-cli installation that wrote it; another one never overwrites or removes it ([c52e554](https://github.com/M1F1/aart-cli/commit/c52e554a7db4e26a0d3afde79e8e7952c34ef87e))
+
 ## [0.35.0](https://github.com/M1F1/aart-cli/compare/v0.34.0...v0.35.0) (2026-12-11)
 
 
