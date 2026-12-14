@@ -553,8 +553,13 @@ class BulletedPropertyTest(TestCase):
         drawn = bulleted(block)
 
         spoken = [line for line in drawn if line.strip()]
-        for line in spoken:
-            self.assertRegex(line, r"^(- |  )")
+        for index, line in enumerate(spoken):
+            # A heading's block keeps the indent it arrived with, however small.
+            if line.startswith("- ") or line[:1].isspace():
+                continue
+            # The one unmarked line is a heading over its own indented block (D-392).
+            self.assertLess(index + 1, len(spoken), line)
+            self.assertTrue(spoken[index + 1][:1].isspace(), (line, spoken[index + 1]))
         # The marker comes off first: `bulleted` keeps whatever indent a line arrived with, so
         # stripping before removing it would read that indent as part of the marker.
         self.assertEqual(

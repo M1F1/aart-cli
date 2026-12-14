@@ -5624,9 +5624,8 @@ user who clears a value and finds it still set.
 
 ## B-295 — Credentials and variables does not know about defaults or choices
 
-Status: **open**, noncritical (found 2026-12-10 during D-546). Screens 22 and 22a list only stored
-values, without `(default)` marks, and 22c takes typed text for an input with `choices` (the check
-refuses an outside value). Promotion: with part 3 of the config-values plan.
+Status: **done** (D-550 for 22a's list and marks; D-558, 2026-12-11, for 22c, which now uses the
+install form's field: toggles, marks, `empty_means` and reset to default).
 
 ## B-296 — Bare `pytest` cannot import `aart_cli`
 
@@ -5671,3 +5670,70 @@ Status: **open**, noncritical (found 2026-12-11). The named `consume install …
 an installation with no credential. For one that has credentials, whether the install over it keeps
 them without asking again (and so runs as given) has no test. Promotion: a report that the command
 refuses or asks for a secret.
+
+## B-301 — Esc on 22c drops a typed value without asking
+
+Status: **done** (D-558, 2026-12-11). 22c compares with the value its field opened with and asks
+Keep / Discard / Stay.
+
+## B-302 — A new preparation from 05 can replace what was typed on 07
+
+Status: **open**, noncritical (found 2026-12-11 by reading the code, not reproduced). Before a plan
+exists, Esc from 07 returns to 05. If 05 then prepares again, `_action_prepared` takes the
+adapter's `config_draft` whole, without the merge by row that 07a and 16 do, so typed values would
+be gone when the form opens again. Promotion: a reproduction, or any change to that branch.
+
+## B-303 — Emptying an optional value when installing over may keep the old one
+
+Status: **open**, noncritical (found 2026-12-11 by reading the code, not reproduced). An emptied
+optional field sends no answer, and an install over an installation takes unanswered values from
+what that installation holds. Ready lists the values of the prepared plan, so a returned value
+would show there. Promotion: a reproduction.
+
+## B-304 — Another installation's hook whose script is gone still counts as alive
+
+Status: **open**, noncritical (found 2026-12-11, D-556). Staleness is the data root or the
+interpreter missing. An installation whose script has moved while its old Python stays leaves a
+hook that runs nothing and that no other installation takes over; its own next start rewrites it.
+Promotion: a report of a hook that stays dead.
+
+## B-305 — Turning usage on replaces a file at the plugin's path that aart-cli did not write
+
+Status: **open**, noncritical (found 2026-12-11 by reading the code, D-556). Disabling refuses to
+delete an `aart-cli-usage.js` without aart-cli's mark, but enabling overwrites it, as before D-556.
+Promotion: a report of a lost file.
+
+## B-306 — The TUI cannot clear an optional value
+
+Status: **done** (D-558, 2026-12-11). 22c's field is built from the declaration. A single choice is
+still never cleared on screen, as on 07 (D-546).
+
+## B-307 — An unstored value is said to be the default, but the launcher passes nothing
+
+Status: **open**, noncritical (found 2026-12-11 by reading the code, D-557). §220 says an input
+holding nothing runs its default, and `inputs list` marks it `(default)`. The launcher leaves an
+absent optional value unset (D-550), so the server's own default applies, which need not be the
+manifest's. For an input declaring both, such as `tools`, the review of clearing says `empty_means`
+while the list then says `teams-read (default)`. Promotion: a server whose default differs from its
+manifest's.
+
+## B-308 — Two repository tests fail in files D-558 did not touch
+
+Status: **open**, noncritical (found 2026-12-11 during D-558, with `python3 -m unittest` on macOS).
+The `source_remediation_test` failure was fixed in D-561. Two
+`quality_gates_test.RedundantGateTest` tests find no redundant gate where they expect `integration`
+and the unit gate. Promotion: the next release gate run that shows them.
+
+## B-309 — A manifest field listing the inputs a sign-in depends on
+
+Status: **open**, noncritical (found 2026-12-11 during D-559). D-559 warns for every config change
+of an installation with an `account` block because aart-cli does not know which inputs the sign-in
+depends on. An `account.depends_on` list of input ids would allow a precise warning before the
+change, and none for an unrelated one. Promotion: a second artifact with its own sign-in.
+
+## B-310 — The TUI result offers no action that starts the setup flow
+
+Status: **open**, noncritical (D-559). The TUI has no screen that runs `consume setup`, so the
+result screen only names the command. Once one exists, the result should offer it. Also: where an
+install/update is followed by the post-install completion, its source replaces the sign-in notice;
+and an install's touched installations are matched by artifact and harness, not scope.

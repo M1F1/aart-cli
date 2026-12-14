@@ -4,6 +4,25 @@ This file is a chronological evidence log, newest first. Earlier VERIFIED states
 contract tested then. Current obligations are in `NEXT.md`, `plan.json` and
 `INVARIANT_TRACEABILITY.md`; earlier sharing/path allowances are superseded by §169/D-332–D-335.
 
+**2026-12-11, D-558: screen 22c edits a value with the install form's field.**
+Options are ticked, the value is marked default or changed, an empty one says what it means, `[d]`
+resets it, an optional one can be cleared and Esc asks before dropping a change. Evidence:
+`tests/config_value_edit_tui_test.py`.
+
+**2026-12-11, D-556: a usage hook belongs to one aart-cli installation.**
+Another live installation's hook is neither overwritten nor removed and is reported; a stale one is
+taken over or removed, and said. Evidence: `tests/usage_hooks_e2e_test.py`,
+`tests/cli_install_usage_hook_test.py`.
+
+**2026-12-11, D-555: Ready never shows `AART_NOT_SET` as a configuration value.** A value set later
+is left out of the non-default list, whose heading is now a bullet. Evidence:
+`tests/ready_values_test.py`.
+
+**2026-12-11, D-554: what a person types or ticks at install is their answer.**
+Continue takes every value without a problem and names the one it cannot take; Esc on the `[e]` form
+asks keep, discard or stay; Ready lists values that are not the default. Evidence:
+`tests/config_form_answers_test.py`.
+
 **2026-12-11, B-299 (D-553, D-552 amended): an install over a 0.34 installation is enough.**
 Registration arguments are observed and compared, so a stale harness entry is rewritten;
 `consume inputs set` and `list` name `consume install` over the installation instead of uninstall

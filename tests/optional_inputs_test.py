@@ -100,8 +100,9 @@ class FormDraftTest(unittest.TestCase):
         self.assertTrue(draft.ready)
         self.assertEqual(draft.answers, (("org", "acme"),))
         typed = draft.edit(HOST, "ghe.example.com")
-        self.assertFalse(typed.ready)
-        self.assertEqual(typed.accept(HOST).answers, (("org", "acme"), (HOST, "ghe.example.com")))
+        self.assertTrue(typed.ready)
+        self.assertEqual(typed.answers, (("org", "acme"),))
+        self.assertEqual(typed.submit().answers, (("org", "acme"), (HOST, "ghe.example.com")))
 
     def test_the_form_marks_an_optional_field(self) -> None:
         draft = InstallationConfigDraft(

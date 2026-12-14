@@ -279,6 +279,15 @@ def parse_source_alias(raw: str) -> SourceAlias | None:
     return SourceAlias(raw) if isinstance(raw, str) and _SLUG_RE.fullmatch(raw) else None
 
 
+def is_local_location(location: str) -> bool:
+    """Whether a repository location is a path or a `file:` URL rather than a remote one.
+
+    Every remote form, SCP-style included, holds a colon.
+    """
+
+    return location.lower().startswith("file:") or ":" not in location
+
+
 def git_location_parts(location: str) -> tuple[str, str] | None:
     """Return normalized host/repository path without ever returning URL credentials.
 

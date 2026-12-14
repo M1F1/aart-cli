@@ -399,7 +399,7 @@ def with_declared_inputs(
     and its empty meaning are. An installation whose description cannot be read is left as it was.
     """
 
-    declared: dict[str, tuple[tuple[str, str | None, str | None], ...]] = {}
+    declared: dict[str, tuple[ConfigInput, ...]] = {}
     for inspection in inspections:
         receipt = inspection.record.receipt
         if not isinstance(receipt, InstallationReceipt) or receipt.object_digest is None:
@@ -413,21 +413,18 @@ def with_declared_inputs(
         if isinstance(described, Err):
             continue
         declared[installation_key(inspection.record.coordinate, receipt.owner)] = tuple(
-            (
-                item.id.value,
-                item.default,
-                None if item.guidance is None else item.guidance.empty_means,
-            )
-            for item in described.value.inputs
-            if isinstance(item, ConfigInput)
+            item for item in described.value.inputs if isinstance(item, ConfigInput)
         )
     return tuple(
         replace(
             view,
-            inputs=(*view.inputs, *(name for name, _, _ in marks if name not in view.inputs)),
-            marks=marks,
+            inputs=(
+                *view.inputs,
+                *(item.id.value for item in inputs if item.id.value not in view.inputs),
+            ),
+            declared=inputs,
         )
-        if (marks := declared.get(view.row))
+        if (inputs := declared.get(view.row))
         else view
         for view in configurations
     )

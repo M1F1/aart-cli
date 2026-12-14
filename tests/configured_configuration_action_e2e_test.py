@@ -519,7 +519,9 @@ class ConfiguredConfigurationActionE2ETest(unittest.TestCase):
             terminal.screen_containing(f"claude: original-team → {value}"),
             "\n---\n".join("\n".join(item) for item in terminal.frames),
         )
-        self.assertTrue(terminal.screen_containing(f"> {ORG} [original-team]"))
+        self.assertTrue(
+            terminal.screen_containing(f"({ORG}): original-team (changed, default: acme-team)")
+        )
         # Read per installation, because each one owns its own file now (§169.3). The two the
         # shell never opened still hold what they were installed with, which is what makes this an
         # edit of one installation rather than of the artifact.

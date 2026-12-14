@@ -22,6 +22,9 @@ __all__ = [
     "SignInView",
     "SignOutPlan",
     "account_stage",
+    "change_check_data",
+    "change_check_lines",
+    "change_review_line",
     "login_command",
     "plan_sign_outs",
     "setup_command",
@@ -114,6 +117,48 @@ def sign_in_line(view: SignInView) -> str:
     if view.state is SignInState.UNKNOWN:
         return f"{head} ({view.reason})"
     return head
+
+
+def change_review_line(artifact: str) -> str:
+    """What the review of a config change says about an artifact that keeps its own sign-in.
+
+    aart-cli does not know which inputs a sign-in depends on and does not guess, so the line is
+    the same for every change to a config value of such an installation (D-559).
+    """
+
+    return (
+        f"{artifact} has its own sign-in; this change may need signing in again. "
+        "aart-cli checks after the change."
+    )
+
+
+def change_check_lines(view: SignInView) -> tuple[str, ...]:
+    """What the result says once `status` was asked after a config change.
+
+    A state nobody could establish (`status` failed, timed out or never started) is said to be
+    unchecked, with the command that signs in, and says the change itself stays done (D-559).
+    """
+
+    if view.state is SignInState.SIGNED_IN:
+        return (f"Sign-in: {view.summary}: still signed in after the change.",)
+    if view.state is SignInState.UNKNOWN:
+        return (
+            f"Sign-in: {view.summary}: could not be checked after the change (status "
+            f"{view.reason}). The change itself is done. If it is needed, sign in with "
+            f"`{view.setup}`",
+        )
+    return (f"Sign-in: {sign_in_line(view)} (after the change)",)
+
+
+def change_check_data(view: SignInView) -> dict[str, object]:
+    """The report's sign-in entry after a change: the view, and whether `status` answered."""
+
+    command = view.setup if view.needs_person or view.state is SignInState.UNKNOWN else ""
+    return {
+        **view.to_data(),
+        "checked": view.state is not SignInState.UNKNOWN,
+        "command": command,
+    }
 
 
 def account_stage(view: SignInView) -> SmokeStageResult | None:

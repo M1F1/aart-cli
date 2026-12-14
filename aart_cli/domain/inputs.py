@@ -446,6 +446,42 @@ def config_value_data(
     return data
 
 
+def config_review_from(value: str | None, default: str | None) -> str:
+    """What a change review says an input holds now: a default is marked, stored or not (§220)."""
+
+    if is_default_value(value, default):
+        return f"{default} (default)"
+    return value or "(empty)"
+
+
+def config_review_to(value: str, default: str | None, empty_means: str | None) -> str:
+    """What a change review says an input will hold; for empty, what empty means (§220)."""
+
+    if value:
+        return value
+    if empty_means is not None:
+        return f"(empty: {empty_means})"
+    return "(empty)" if default is None else f"{default} (default)"
+
+
+def already_empty_text(input_id: str, default: str | None, empty_means: str | None) -> str:
+    """Why clearing an input that holds nothing changes nothing."""
+
+    said = f"{input_id} is already empty"
+    if empty_means is not None:
+        return f"{said}, which means: {empty_means}"
+    return said if default is None else f"{said}, which means its default: {default}"
+
+
+def choices_hint(choices: InputChoices) -> str:
+    """The values an input with options takes, said beside the command that sets it."""
+
+    allowed = ", ".join(choices.values)
+    if choices.multiple:
+        return f"one or more of: {allowed}, comma separated"
+    return f"one of: {allowed}"
+
+
 def validate_config_value(
     validation: InputValidation | InputChoices | None, value: str
 ) -> str | None:

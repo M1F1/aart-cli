@@ -49,7 +49,13 @@ def forced(command):
 
 
 def signed_in():
-    return os.path.exists(path("signed-in"))
+    if not os.path.exists(path("signed-in")):
+        return False
+    if not os.path.exists(path("tenant-bound")):
+        return True
+    # Opt-in, as m365-mcp keeps one sign-in per tenant: it holds only for the tenant it was made for.
+    with open(path("signed-in"), encoding="utf-8") as stored:
+        return stored.read() == os.environ.get("FAKE_TENANT_SEEN", "")
 
 
 def status():

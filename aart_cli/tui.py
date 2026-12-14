@@ -1505,7 +1505,7 @@ def run(
     # §212: artifact usage is recorded without asking only in the harnesses this build baked
     # (D-502), so such a harness gets its hook here and it is said once; a harness Settings turned
     # on or off is brought in line too.
-    started = composed.value.record_usage_by_default()
+    started = composed.value.record_usage_by_default(print)
     for harness in started if isinstance(started, tuple) else ():
         print(
             f"Recording which skills and MCPs {harness} uses; Settings > Artifact usage turns it off."
