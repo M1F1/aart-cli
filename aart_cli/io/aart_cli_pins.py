@@ -12,6 +12,7 @@ from __future__ import annotations
 import os
 import stat
 import sys
+import time
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -167,11 +168,14 @@ def read_auto_update_status(
     data_root: str,
     running: RunningAartCli | None = None,
     env: Mapping[str, str] | None = None,
+    now: float | None = None,
 ) -> tuple[str, ...]:
     """Screen 30's account of automatic updating: whether, who turned it on or why not, the last
-    result. A defect in finding out says nothing."""
+    result and, while a failed version is waited out, when it is tried next. A defect in finding
+    out says nothing."""
 
     try:
+        last = read_update_state(data_root).last
         decision = decide_auto_update(
             read_registry_pins(effective, data_root=data_root),
             running_aart_cli() if running is None else running,
@@ -179,7 +183,9 @@ def read_auto_update_status(
                 None, person_allows_auto_update(data_root), os.environ if env is None else env
             ),
             default_alias=default_registry_alias(),
+            last=last,
+            now=int(time.time() if now is None else now),
         )
-        return auto_update_status(decision, read_update_state(data_root).last)
+        return auto_update_status(decision, last)
     except Exception:
         return ()

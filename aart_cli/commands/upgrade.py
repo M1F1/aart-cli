@@ -223,6 +223,12 @@ def _auto_update(request: Request) -> int:
     if isinstance(written, Err):
         print(f"error: {written.diagnostics[0].message}")
         return ERROR
+    if on:
+        # Asking for it again is asking for it now: a failed attempt's wait is over (D-564).
+        from aart_cli.application.aart_cli_update import clear_wait
+        from aart_cli.io.aart_cli_auto_update import read_update_state, write_update_state
+
+        write_update_state(root, clear_wait(read_update_state(root)))
     print(
         "Updating aart-cli automatically: "
         + (

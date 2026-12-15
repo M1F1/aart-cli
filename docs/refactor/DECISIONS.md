@@ -14154,3 +14154,19 @@ Date: 2026-12-15. Amends §211 and D-499; INV-347, INV-348.
   test that moved to a Settings row by key count uses it. The row stays under Updates; no product
   behaviour changes. `tests/settings_navigation_test.py` holds that the drawn rows and `SETTING_ROWS`
   agree in count and that an unknown label is refused.
+
+## D-564 — A failed automatic update is not tried again for an hour (CP-47)
+
+Date: 2026-12-15. Amends §211 and D-562.
+
+- **Why.** With an unreachable index every command waited for the installer, up to 120 s.
+- **Choices.** The failure's time and version are the `failed` last result already kept in
+  `state/aart-cli-auto-update.json`. `decide_auto_update` takes `last` and `now` (the clock is
+  passed in) and returns `WAITING` with `retry_at` while the same version failed less than
+  `RETRY_AFTER_FAILURE_SECONDS` (3600) ago; `retry_at` is the pure rule. A different (newer) pin,
+  any other result and a clock that went back do not wait. `WAITING` runs nothing and prints
+  nothing, so the command prints only the existing "aart-cli X is available" line.
+  `aart-cli upgrade --auto-update on` runs `clear_wait`, which drops a failed result. Screen 30's
+  last-result line adds "Next try after HH:MM." (local time) while waiting.
+- **Evidence.** `tests/aart_cli_auto_update_wait_test.py`; e2e: a failing fake installer is called
+  once over two commands, and `--auto-update on` clears the wait.

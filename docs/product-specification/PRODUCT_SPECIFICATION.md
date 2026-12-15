@@ -12726,7 +12726,10 @@ than the pin of a Registry they consume is behind what that Registry was checked
   refreshed (as `consume registry sync` does, 5 s) at most once in 24 hours, only while updating is
   on, and silently on failure. Screen `30-aart-cli-update` also says whether updating is on, which
   Registry turned it on or why it is off (setting, environment, CI, checkout, no route), and the
-  last result.
+  last result. After a failed attempt the same pinned version is not tried again for an hour
+  (amended 2026-12-15, D-564): commands in that hour run no installer and print only the "aart-cli
+  X is available" line; a newer pin, or `aart-cli upgrade --auto-update on` run again, ends the
+  wait, and the screen says "Next try after HH:MM".
 
 **INV-316 — The announced aart-cli is the governing pin, and only when it is newer.** For any set
 of connected Registries' pins and any running version, a newer aart-cli is announced exactly when

@@ -27,6 +27,7 @@ from aart_cli.application.aart_cli_update import (
     AutoUpdateState,
     Installer,
     RunningAartCli,
+    clear_wait,
 )
 from aart_cli.application.consumer_views import ConsumerSettings
 from aart_cli.commands import auto_update
@@ -196,6 +197,9 @@ class SubprocessTest(unittest.TestCase):
             ):
                 with self.subTest(args=args):
                     baseline = machine.run(*args, **{NO_AUTO_UPDATE_VARIABLE: "1"})
+                    # Each command's own attempt, so the wait after the first one is let go.
+                    kept = read_update_state(machine.data_root)
+                    write_update_state(machine.data_root, clear_wait(kept))
 
                     done = machine.run(*args, FAKE_MODE="fail")
 
@@ -208,6 +212,36 @@ class SubprocessTest(unittest.TestCase):
                     self.assertIn("`aart-cli upgrade --how`", ours[0])
             _ran_old(self, machine)
             self.assertEqual(read_update_state(machine.data_root).last.outcome, "failed")  # type: ignore[union-attr]
+
+    def test_a_failed_version_is_not_tried_again_within_the_hour(self) -> None:
+        with _environment() as env, tempfile.TemporaryDirectory() as raw:
+            machine = _machine(env, pathlib.Path(raw))
+
+            first = machine.run("consume", "list", "--json", FAKE_MODE="fail")
+            second = machine.run("consume", "list", "--json", FAKE_MODE="fail")
+
+            self.assertEqual(len(machine.calls()), 1)
+            self.assertIn("was not updated", first.stderr)
+            self.assertNotIn("was not updated", second.stderr)
+            self.assertNotIn("Updating aart-cli", second.stderr)
+            self.assertIn(f"aart-cli {NEW} is available", second.stderr)
+            self.assertIn("`aart-cli upgrade --how`", second.stderr)
+            self.assertEqual(second.returncode, first.returncode)
+            json.loads(second.stdout)
+            kept = read_update_state(machine.data_root).last
+            self.assertEqual((kept.outcome, kept.available), ("failed", NEW))  # type: ignore[union-attr]
+
+    def test_asking_for_updating_again_clears_the_wait(self) -> None:
+        with _environment() as env, tempfile.TemporaryDirectory() as raw:
+            machine = _machine(env, pathlib.Path(raw))
+            machine.run("consume", "list", "--json", FAKE_MODE="fail")
+
+            on = machine.run("upgrade", "--auto-update", "on")
+            again = machine.run("consume", "list", "--json", FAKE_MODE="fail")
+
+            self.assertEqual(on.returncode, 0, on.stderr)
+            self.assertEqual(len(machine.calls()), 2)
+            self.assertIn("was not updated", again.stderr)
 
     def test_an_installer_that_changes_nothing_is_tried_once_and_the_command_runs_old(self) -> None:
         with _environment() as env, tempfile.TemporaryDirectory() as raw:

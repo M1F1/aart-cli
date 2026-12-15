@@ -141,10 +141,16 @@ def _run(
             running,
             facts,
             default_alias=default_alias,
+            last=store.read_update_state(data_root).last,
+            now=int(edges.now()),
         )
 
     decision = decide()
-    if decision.reason in (AutoUpdateReason.READY, AutoUpdateReason.UP_TO_DATE):
+    if decision.reason in (
+        AutoUpdateReason.READY,
+        AutoUpdateReason.UP_TO_DATE,
+        AutoUpdateReason.WAITING,
+    ):
         # The pin is the last sync's; at most once a day the governing Registry's is refreshed.
         state = store.read_update_state(data_root)
         moment = int(edges.now())

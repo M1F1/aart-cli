@@ -14,6 +14,7 @@ import re
 import shlex
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 from enum import Enum
 
 from aart_cli.domain.diagnostics import Diagnostic, DiagnosticCode, Severity
@@ -30,6 +31,7 @@ __all__ = [
     "NO_AUTO_UPDATE_VARIABLE",
     "REFRESH_EVERY_SECONDS",
     "REFRESH_TIMEOUT_SECONDS",
+    "RETRY_AFTER_FAILURE_SECONDS",
     "SKIPPED_COMMANDS",
     "SOURCE_NAMES",
     "AartCliUpdate",
@@ -44,12 +46,14 @@ __all__ = [
     "UpdateStep",
     "aart_cli_update",
     "auto_update_status",
+    "clear_wait",
     "decide_auto_update",
     "detect_installer",
     "failure_line",
     "governing_pin",
     "governing_registry",
     "refresh_due",
+    "retry_at",
     "state_from_bytes",
     "state_to_bytes",
     "still_old_line",
@@ -440,6 +444,8 @@ GUARD_VARIABLE = "AART_CLI_AUTO_UPDATED_TO"
 INSTALL_TIMEOUT_SECONDS = 120
 REFRESH_TIMEOUT_SECONDS = 5
 REFRESH_EVERY_SECONDS = 24 * 60 * 60
+#: After a failed attempt the same pinned version is not tried again for this long (D-564).
+RETRY_AFTER_FAILURE_SECONDS = 60 * 60
 DOCTOR_HINT = "run `aart-cli doctor` to refresh installations made by the older version"
 
 
@@ -455,6 +461,7 @@ class AutoUpdateReason(str, Enum):
     CHECKOUT = "checkout"
     NO_ROUTE = "no-route"
     UP_TO_DATE = "up-to-date"
+    WAITING = "waiting"
 
 
 @dataclass(frozen=True, slots=True)
@@ -481,6 +488,8 @@ class AutoUpdateDecision:
     available: str = ""
     #: The one command to run, empty unless the reason is `READY`.
     argv: tuple[str, ...] = ()
+    #: When the same version may be tried again, seconds since the epoch; only for `WAITING`.
+    retry_at: int = 0
 
     @property
     def update(self) -> bool:
@@ -494,6 +503,7 @@ class AutoUpdateDecision:
             AutoUpdateReason.READY,
             AutoUpdateReason.UP_TO_DATE,
             AutoUpdateReason.GUARD,
+            AutoUpdateReason.WAITING,
         )
 
 
@@ -512,6 +522,8 @@ def decide_auto_update(
     facts: AutoUpdateFacts,
     *,
     default_alias: str,
+    last: LastResult | None = None,
+    now: int = 0,
 ) -> AutoUpdateDecision:
     """Whether to update this aart-cli before the command, and with which argv (D-562).
 
@@ -551,7 +563,33 @@ def decide_auto_update(
     if facts.guarded:
         # An update was made for this very command and the version is still old: say so, once.
         return decided(AutoUpdateReason.GUARD)
+    until = retry_at(last, available, now)
+    if until is not None:
+        return AutoUpdateDecision(
+            AutoUpdateReason.WAITING, pin.alias, current, available, retry_at=until
+        )
     return decided(AutoUpdateReason.READY, steps[0].argv)
+
+
+def retry_at(last: LastResult | None, available: str, now: int) -> int | None:
+    """When `available` may be tried again after its failed attempt, or `None` when it may now.
+
+    Only a failure of this very version waits; another pin, any other result, and a clock that
+    went back before the failure are not waited for (D-564).
+    """
+
+    if last is None or last.outcome != "failed" or last.available != available:
+        return None
+    until = last.at + RETRY_AFTER_FAILURE_SECONDS
+    return until if last.at <= now < until else None
+
+
+def clear_wait(state: AutoUpdateState) -> AutoUpdateState:
+    """The state without a failed attempt, so the next command tries again at once."""
+
+    if state.last is not None and state.last.outcome == "failed":
+        return AutoUpdateState(state.refreshed)
+    return state
 
 
 def updating_line(decision: AutoUpdateDecision) -> str:
@@ -679,4 +717,6 @@ def auto_update_status(decision: AutoUpdateDecision, last: LastResult | None) ->
         tail = f"Last result: still {last.current} after updating to {last.available}."
     else:
         tail = f"Last result: not updated to {last.available}: {last.detail}."
+        if decision.reason is AutoUpdateReason.WAITING:
+            tail += f" Next try after {datetime.fromtimestamp(decision.retry_at):%H:%M}."
     return (head, tail)

@@ -5755,3 +5755,9 @@ a Windows consumer.
 
 Status: **open**, noncritical (found 2026-12-15). The specification has two `INV-346` (§219 and §220).
 D-562 took INV-347 and INV-348. Renumbering one is a documentation change.
+
+## B-314 — A lock held by another aart-cli also starts the one-hour wait
+
+Status: **open**, noncritical (D-564). "Another aart-cli is updating it" is kept as a `failed` result,
+so the same version is then not tried for an hour even though no installer failed. The other updater
+normally finishes the update, so the cost is small. Promotion: evidence of a stuck wait.
