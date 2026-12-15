@@ -5737,3 +5737,27 @@ Status: **open**, noncritical (D-559). The TUI has no screen that runs `consume 
 result screen only names the command. Once one exists, the result should offer it. Also: where an
 install/update is followed by the post-install completion, its source replaces the sign-in notice;
 and an install's touched installations are matched by artifact and harness, not scope.
+
+## B-311 — Automatic updating cannot tell a wheel that needs a sign-in beforehand
+
+Status: **open**, noncritical (found 2026-12-15 during D-562). A wheel route is attempted; an address
+that needs a sign-in fails in the installer (no terminal is given to it), which is the normal one-line
+failure on every invocation until the person signs in or runs `upgrade --wheel`. A failure could be
+remembered per pin to stop retrying each run. Promotion: a deployment with a wheel behind a sign-in.
+
+## B-312 — Automatic updating is only exercised on POSIX
+
+Status: **open**, noncritical (D-562). `os.execv` on Windows starts a new process and ends this one,
+which changes the exit code the shell sees. The tests run a real process on POSIX only. Promotion:
+a Windows consumer.
+
+## B-313 — Two accepted invariants are numbered INV-346
+
+Status: **open**, noncritical (found 2026-12-15). The specification has two `INV-346` (§219 and §220).
+D-562 took INV-347 and INV-348. Renumbering one is a documentation change.
+
+## B-314 — A lock held by another aart-cli also starts the one-hour wait
+
+Status: **open**, noncritical (D-564). "Another aart-cli is updating it" is kept as a `failed` result,
+so the same version is then not tried for an hour even though no installer failed. The other updater
+normally finishes the update, so the cost is small. Promotion: evidence of a stuck wait.

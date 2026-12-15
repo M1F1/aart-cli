@@ -164,7 +164,10 @@ class ConsumerOverviewTest(unittest.TestCase):
         self.assertIn("Less info", rendered)
         self.assertIn("Registry Maintainer Mode: off", rendered)
         self.assertIn("Experience\n  Detail level: Less info\n\nInstallation", rendered)
-        self.assertIn("Updates\n  Show available updates: on\n\nAdvanced", rendered)
+        self.assertIn(
+            "Updates\n  Show available updates: on\n  Update aart-cli automatically: on\n\nAdvanced",
+            rendered,
+        )
         # `QA-087`: what the toggle implies is the state of the view, not a fifth row under the
         # four toggles, so it is no longer part of what the rows render to.
         self.assertNotIn("Registry Maintainer Mode off hides", rendered)

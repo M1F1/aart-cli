@@ -362,6 +362,7 @@ class SettingsBlockTest(TestCase):
                 "  Python installer: pip",
                 "Updates",
                 "  Show available updates: on",
+                "  Update aart-cli automatically: on",
                 "Advanced",
                 "  Registry Maintainer Mode: on",
                 "  Author Mode: off",

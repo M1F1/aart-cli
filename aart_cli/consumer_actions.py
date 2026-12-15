@@ -1418,6 +1418,7 @@ class LocalConsumerActions:
                 project_root=self._context.host.project_root,
                 canonical_root=os.path.realpath,
                 aart_cli_update=self._context.offers.aart_cli_update,
+                aart_cli_auto_update=self._context.offers.aart_cli_auto_update,
                 usage=self._usage(),
                 telemetry=self._telemetry(),
             )

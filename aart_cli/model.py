@@ -504,6 +504,7 @@ class Request:
     upgrade_wheel: Optional[str] = None
     upgrade_source_checkout: Optional[str] = None
     upgrade_how: bool = False
+    upgrade_auto_update: Optional[str] = None
     #: `consume usage`: show, enable, disable or forget (§212).
     usage_action: Optional[str] = None
     usage_forget: bool = False

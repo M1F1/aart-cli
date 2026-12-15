@@ -23,7 +23,10 @@ configure it with repository variables rather than edits, and a newer copy can r
 A registry may also commit `.aart-cli-source`, which tells its consumers where to install the
 pinned AART from, in the names of the CI's repository variables (`AART_CLI_PACKAGE=aart-cli=={version}`
 and `AART_CLI_PIP_INDEX_URL=…`, or a wheel or Git address). A consumer whose `aart-cli` is older than
-the pin is told so, and `aart-cli upgrade --how` prints the commands for how they installed it. See
+the pin is told so, and `aart-cli upgrade --how` prints the commands for how they installed it.
+Add the line `AART_CLI_AUTO_UPDATE=1` and their `aart-cli` is instead updated to the pin by that same
+command before each of their commands runs, unless they turned it off for themselves
+(`aart-cli upgrade --auto-update off`, Settings, or `AART_CLI_NO_AUTO_UPDATE=1`); CI never updates. See
 [Rolling out AART on GitHub Enterprise Server](../ci/github-enterprise-rollout.md).
 
 The generated workflows need no configuration to run on github.com. To run them inside a company,

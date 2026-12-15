@@ -199,9 +199,52 @@ def _how(user_home: str | None) -> int:
     return OK
 
 
+def _auto_update(request: Request) -> int:
+    """Keep the person's choice about updating aart-cli to a Registry's pin, in Settings (D-562)."""
+
+    from dataclasses import replace
+
+    from aart_cli.commands._configured_runtime import load_runtime_configuration
+    from aart_cli.io.consumer_settings import read_consumer_settings, write_consumer_settings
+
+    runtime = load_runtime_configuration(request, content_required=False)
+    if isinstance(runtime, Err):
+        print(f"error: {runtime.diagnostics[0].message}")
+        return ERROR
+    root = runtime.value.paths.data_root
+    settings = read_consumer_settings(root)
+    if isinstance(settings, Err):
+        print(f"error: {settings.diagnostics[0].message}")
+        return ERROR
+    on = request.upgrade_auto_update == "on"
+    written = write_consumer_settings(
+        replace(settings.value, auto_update_aart_cli=on), data_root=root
+    )
+    if isinstance(written, Err):
+        print(f"error: {written.diagnostics[0].message}")
+        return ERROR
+    if on:
+        # Asking for it again is asking for it now: a failed attempt's wait is over (D-564).
+        from aart_cli.application.aart_cli_update import clear_wait
+        from aart_cli.io.aart_cli_auto_update import read_update_state, write_update_state
+
+        write_update_state(root, clear_wait(read_update_state(root)))
+    print(
+        "Updating aart-cli automatically: "
+        + (
+            "on, where a Registry asks for it. Kept in Settings, which changes it too."
+            if on
+            else "off. Kept in Settings, which changes it too."
+        )
+    )
+    return OK
+
+
 def run(request: Request, *, runner: UpgradeRunner | None = None) -> int:
     """Review or apply an explicit local replacement; never discover or contact an index."""
 
+    if request.upgrade_auto_update:
+        return _auto_update(request)
     if request.upgrade_how:
         return _how(request.user_home)
     planned = plan_upgrade(
