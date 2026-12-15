@@ -12,7 +12,6 @@ import unittest
 
 from aart_cli.application.consumer_ui import ConsumerUiState
 from aart_cli.application.consumer_views import (
-    SETTING_ROWS,
     ActivityRecord,
     ConsumerScreen,
     ConsumerSettings,
@@ -33,6 +32,7 @@ from aart_cli.tui_consumer import (
 )
 from aart_cli.tui_layout import SECTION_RULE
 from tests.consumer_activity_test import lifecycle_outcome
+from tests.settings_navigation import down_to_setting
 
 ESCAPE, ENTER, BACKSPACE, SLASH = 27, 10, 263, ord("/")
 QUESTION = ord("?")
@@ -340,7 +340,7 @@ class ConsumerShellTest(unittest.TestCase):
         preferences = _Preferences()
 
         state, terminal = drive(
-            *(DOWN for _ in range(SETTING_ROWS.index("maintainer-mode"))),
+            *down_to_setting("Registry Maintainer Mode"),
             ENTER,
             state=_at(ConsumerScreen.SETTINGS),
             preferences=preferences,

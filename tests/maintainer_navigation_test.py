@@ -14,7 +14,6 @@ from aart_cli.application.consumer_ui import (
     reduce_consumer_ui,
 )
 from aart_cli.application.consumer_views import (
-    SETTING_ROWS,
     ApplicationScreen,
     ConsumerScreen,
     ConsumerSession,
@@ -33,6 +32,7 @@ from aart_cli.tui_consumer import (
     frame,
     run_consumer_shell,
 )
+from tests.settings_navigation import down_to_setting
 
 DOWN, ENTER, ESCAPE = 258, 10, 27
 
@@ -195,9 +195,7 @@ class MaintainerModeBoundaryTest(unittest.TestCase):
         terminal = _Terminal(
             *(DOWN for _ in range(7)),
             ENTER,
-            # Counted from the row list rather than written as a number, so adding a setting
-            # above Registry Maintainer Mode moves the cursor rather than silently toggling its neighbour.
-            *(DOWN for _ in range(SETTING_ROWS.index("maintainer-mode"))),
+            *down_to_setting("Registry Maintainer Mode"),
             ENTER,
             ESCAPE,
             *(DOWN for _ in range(8)),

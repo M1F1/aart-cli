@@ -14143,3 +14143,14 @@ Date: 2026-12-15. Amends §211 and D-499; INV-347, INV-348.
   `tests/aart_cli_auto_update_e2e_test.py` (a real `python -m aart_cli` with a stub `pip`: update and
   re-exec, failure, no-op installer, loop guard, opt-outs; in process: timeout, lock held, daily
   refresh with an injected clock, fake `pipx` and `uv`), `tests/aart_cli_auto_update_screen_test.py`.
+
+## D-563 — Tests reach a Settings row by its label, through one helper
+
+- **Why.** D-562 added "Update aart-cli automatically" under Updates and moved the rows below it
+  down by one; three Registry Maintainer flows pressed a counted number of Down keys and toggled the
+  new row instead of Registry Maintainer Mode, and one test pinned the exact Updates block.
+- **Decision.** `tests/settings_navigation.py` (`down_to_setting(label)`) counts the Down presses to
+  the Settings row whose drawn text starts with the label, from what `render_settings` draws; every
+  test that moved to a Settings row by key count uses it. The row stays under Updates; no product
+  behaviour changes. `tests/settings_navigation_test.py` holds that the drawn rows and `SETTING_ROWS`
+  agree in count and that an unknown label is refused.
