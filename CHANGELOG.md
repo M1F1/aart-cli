@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.37.0](https://github.com/M1F1/aart-cli/compare/v0.36.0...v0.37.0) (2026-12-15)
+
+
+### Added
+
+* **upgrade:** aart-cli updates itself to the version its Registry pins, before every command and the TUI, when the Registry turns it on (AART_CLI_AUTO_UPDATE=1); a person can turn it off, CI never updates, and a failure never blocks the command ([0dba534](https://github.com/M1F1/aart-cli/commit/0dba534dfa3e89d0824b63d4234b24d76fa06383))
+
 ## [0.36.0](https://github.com/M1F1/aart-cli/compare/v0.35.0...v0.36.0) (2026-12-14)
 
 
