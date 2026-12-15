@@ -52,6 +52,7 @@ from aart_cli.application.consumer_ui import (
 from aart_cli.application.consumer_views import (
     ALL_ARTIFACTS,
     ALL_INSTALLATIONS,
+    AUTO_UPDATE_ROW,
     INSTALL_PATH_PURPOSE,
     INSTALL_PATH_ROWS,
     PLACEHOLDER_WARNING,
@@ -1803,6 +1804,8 @@ def render_settings(
         "show-updates": f"Show available updates: {'on' if view.show_updates else 'off'}",
         "maintainer-mode": f"Registry Maintainer Mode: {'on' if view.maintainer_mode else 'off'}",
         "author-mode": f"Author Mode: {'on' if view.author_mode else 'off'}",
+        # §211, D-562: whether aart-cli updates itself to the pin of a Registry that asks.
+        AUTO_UPDATE_ROW: f"Update aart-cli automatically: {'on' if view.auto_update_aart_cli else 'off'}",
         # §213, D-514: telemetry itself, as the outbox keeps it.
         TELEMETRY_ROW: "Telemetry: "
         f"{'on' if telemetry is not None and telemetry.enabled else 'off'}",
@@ -1831,6 +1834,7 @@ def render_settings(
         "default-scope": "Installation",
         "python-installer": "Installation",
         "show-updates": "Updates",
+        AUTO_UPDATE_ROW: "Updates",
         "maintainer-mode": "Advanced",
         "author-mode": "Advanced",
         TELEMETRY_ROW: "Telemetry",
@@ -3611,6 +3615,9 @@ class ConsumerScreens:
     #: How the edge says two spellings of a project directory are one (D-544): resolving a path
     #: asks the filesystem, so the composition root hands it in. `str` compares them as written.
     canonical_root: Callable[[str], str] = str
+    #: Whether aart-cli updates itself, who turned that on or why it is off, and the last result
+    #: (§211, D-562): what screen 30 says beside the guidance.
+    aart_cli_auto_update: tuple[str, ...] = ()
 
     def offered(self, key: str) -> MarketplaceEntry | None:
         return next((item for item in self.marketplace if item.key == key), None)
@@ -3814,6 +3821,8 @@ class ConsumerOffers:
     registries: tuple[RegistryView, ...] = ()
     #: The newer aart-cli a connected Registry runs, read from the same snapshots (§211).
     aart_cli_update: AartCliUpdate | None = None
+    #: The same account of automatic updating, read with the pins (§211, D-562).
+    aart_cli_auto_update: tuple[str, ...] = ()
 
 
 def read_consumer_offers(
@@ -3835,7 +3844,7 @@ def read_consumer_offers(
     names the Collection itself rather than those members (D-422).
     """
 
-    from aart_cli.io.aart_cli_pins import read_aart_cli_update
+    from aart_cli.io.aart_cli_pins import read_aart_cli_update, read_auto_update_status
     from aart_cli.io.configured_offers import read_configured_marketplace
 
     read = read_configured_marketplace(effective, data_root=data_root, observed=observed)
@@ -3863,6 +3872,7 @@ def read_consumer_offers(
             read.value.declined,
             project_registries(read.value.catalog),
             read_aart_cli_update(effective, data_root=data_root),
+            read_auto_update_status(effective, data_root=data_root),
         )
     )
 
@@ -3916,6 +3926,7 @@ def screens_from(
     usage: ArtifactUsageView | None = None,
     telemetry: TelemetryView | None = None,
     canonical_root: Callable[[str], str] = str,
+    aart_cli_auto_update: tuple[str, ...] = (),
 ) -> ConsumerScreens:
     """The screens for one assembled machine, plus whatever the current flow is holding.
 
@@ -3999,6 +4010,7 @@ def screens_from(
         usage,
         telemetry,
         canonical_root,
+        aart_cli_auto_update,
     )
 
 
@@ -5248,7 +5260,9 @@ class CanonicalScreenSource:
             )
         if screen is ConsumerScreen.AART_CLI_UPDATE and screens.aart_cli_update is not None:
             return separate(
-                upgrade_headline(screens.aart_cli_update), upgrade_steps(screens.aart_cli_update)
+                upgrade_headline(screens.aart_cli_update),
+                upgrade_steps(screens.aart_cli_update),
+                screens.aart_cli_auto_update,
             )
         if screen is ConsumerScreen.DOCTOR:
             if screens.doctor is None:
@@ -6172,7 +6186,10 @@ class CanonicalScreenSource:
             )
         if screen is ConsumerScreen.AART_CLI_UPDATE:
             if screens.aart_cli_update is None:
-                return (f"No connected Registry runs an aart-cli newer than {EXECUTABLE_VERSION}.",)
+                return separate(
+                    (f"No connected Registry runs an aart-cli newer than {EXECUTABLE_VERSION}.",),
+                    screens.aart_cli_auto_update,
+                )
             # The guidance is the screen's status, a list of what to do (§211); it has no rows.
             return ()
         if screen is ConsumerScreen.DOCTOR:

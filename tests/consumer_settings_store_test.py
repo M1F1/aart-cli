@@ -79,6 +79,7 @@ class ConsumerSettingsValueTest(unittest.TestCase):
             [
                 "author_mode",
                 "author_workspace",
+                "auto_update_aart_cli",
                 "default_harnesses",
                 "default_scope",
                 "detail_level",

@@ -182,6 +182,15 @@ def build_parser() -> argparse.ArgumentParser:
             ".aart-cli-source; install nothing"
         ),
     )
+    upgrade_source.add_argument(
+        "--auto-update",
+        dest="upgrade_auto_update",
+        choices=("on", "off"),
+        help=(
+            "turn updating aart-cli to a Registry's pin before each command on or off for you; "
+            "off wins over the Registry, as does AART_CLI_NO_AUTO_UPDATE=1"
+        ),
+    )
     p.add_argument(
         "--dry-run", action="store_true", help="print the pip invocation; install nothing"
     )

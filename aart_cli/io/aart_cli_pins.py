@@ -12,24 +12,40 @@ from __future__ import annotations
 import os
 import stat
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 
 from aart_cli.application.aart_cli_update import (
+    GUARD_VARIABLE,
     INSTALLER_MARKS,
+    NO_AUTO_UPDATE_VARIABLE,
     AartCliUpdate,
+    AutoUpdateFacts,
     RegistryPin,
     RunningAartCli,
     aart_cli_update,
+    auto_update_status,
+    decide_auto_update,
     detect_installer,
 )
 from aart_cli.configuration.policy import EffectiveConfiguration
 from aart_cli.configuration.seed import baked_default_registry
 from aart_cli.domain.result import Ok
+from aart_cli.io.aart_cli_auto_update import read_update_state
+from aart_cli.io.consumer_settings import read_consumer_settings
 from aart_cli.runtime_contract import EXECUTABLE_VERSION
 from aart_cli.sources.model import source_instance_id, source_store_paths
 from aart_cli.sources.pointer import parse_current_pointer
 
-__all__ = ["read_aart_cli_update", "read_registry_pins", "running_aart_cli"]
+__all__ = [
+    "auto_update_facts",
+    "default_registry_alias",
+    "person_allows_auto_update",
+    "read_aart_cli_update",
+    "read_auto_update_status",
+    "read_registry_pins",
+    "running_aart_cli",
+]
 
 #: A pin is one line and a source file a handful; anything larger is not one of them.
 _MAX_BYTES = 64 * 1024
@@ -108,14 +124,62 @@ def read_aart_cli_update(
     """
 
     try:
-        default = baked_default_registry()
-        default_alias = (
-            str(default.value.alias) if isinstance(default, Ok) and default.value else ""
-        )
         return aart_cli_update(
             read_registry_pins(effective, data_root=data_root),
             running_aart_cli() if running is None else running,
-            default_alias=default_alias,
+            default_alias=default_registry_alias(),
         )
     except Exception:
         return None
+
+
+def default_registry_alias() -> str:
+    """The alias of the Registry this build was released with as its default, or empty."""
+
+    default = baked_default_registry()
+    return str(default.value.alias) if isinstance(default, Ok) and default.value else ""
+
+
+def auto_update_facts(
+    command: str | None, person_enabled: bool, env: Mapping[str, str]
+) -> AutoUpdateFacts:
+    """What the environment says about updating, with the person's setting and the command."""
+
+    return AutoUpdateFacts(
+        command,
+        person_enabled,
+        bool(env.get(NO_AUTO_UPDATE_VARIABLE)),
+        bool(env.get("CI")),
+        bool(env.get(GUARD_VARIABLE)),
+    )
+
+
+def person_allows_auto_update(data_root: str) -> bool:
+    """The person's setting; one that cannot be read is no consent, so it is off."""
+
+    settings = read_consumer_settings(data_root)
+    return settings.value.auto_update_aart_cli if isinstance(settings, Ok) else False
+
+
+def read_auto_update_status(
+    effective: EffectiveConfiguration,
+    *,
+    data_root: str,
+    running: RunningAartCli | None = None,
+    env: Mapping[str, str] | None = None,
+) -> tuple[str, ...]:
+    """Screen 30's account of automatic updating: whether, who turned it on or why not, the last
+    result. A defect in finding out says nothing."""
+
+    try:
+        decision = decide_auto_update(
+            read_registry_pins(effective, data_root=data_root),
+            running_aart_cli() if running is None else running,
+            auto_update_facts(
+                None, person_allows_auto_update(data_root), os.environ if env is None else env
+            ),
+            default_alias=default_registry_alias(),
+        )
+        return auto_update_status(decision, read_update_state(data_root).last)
+    except Exception:
+        return ()

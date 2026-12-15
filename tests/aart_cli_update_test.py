@@ -153,7 +153,8 @@ class DetectInstallerTest(unittest.TestCase):
                 )
 
 
-_names = st.sampled_from(SOURCE_NAMES)
+# Opting in to automatic updating takes the one value `1`, so it is generated apart (D-562).
+_names = st.sampled_from([name for name in SOURCE_NAMES if name != "AART_CLI_AUTO_UPDATE"])
 _safe_values = st.text(
     alphabet=string.ascii_letters + string.digits + "-_./:=+{}", min_size=1, max_size=30
 ).filter(lambda value: "://" not in value)

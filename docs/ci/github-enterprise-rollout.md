@@ -536,6 +536,19 @@ checkout vX.Y.Z` in that checkout. The file holds no credential: an address with
 person's pip, pipx, uv or Git. Without the file, consumers are still told that a newer version
 exists, and that you can add it. CI does not read this file; keep it in step with the variables.
 
+**Have consumers updated automatically: `AART_CLI_AUTO_UPDATE=1`.** Add this one line to
+`.aart-cli-source` and each consumer's `aart-cli` is brought to the pin before their command runs
+(the terminal UI as well), by the one command the route above gives for how they installed it. It
+prints `Updating aart-cli 0.36.0 → 0.37.0 (Registry <alias>)…` on stderr, never touches stdout, and
+runs their command on the new version; if the update fails for any reason, one line on stderr says
+why and their command runs on the old version. Only the Registry that governs the pin (the default
+one, else the highest) is asked, and the pin it carries is refreshed at most once a day. It never
+downgrades, and it is skipped in CI, for `--version`, `--help`, `upgrade`, `docs` and `reset`, for a
+Git checkout, and where the route is a runner path or names no command. Each person can turn it off
+for themselves with `aart-cli upgrade --auto-update off`, the **Update aart-cli automatically**
+Setting, or `AART_CLI_NO_AUTO_UPDATE=1`; that always wins. After an update, `aart-cli doctor`
+refreshes installations made by the older version.
+
 ## Part 5 — Point consumers at the registry
 
 Each person installs `aart-cli` as in [Part 2, step 5](#step-5--install-aart-cli-on-your-own-machine). A wheel

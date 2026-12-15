@@ -291,6 +291,7 @@ def _to_request(args: argparse.Namespace) -> Request:
         upgrade_wheel=getattr(args, "upgrade_wheel", None),
         upgrade_source_checkout=getattr(args, "upgrade_source_checkout", None),
         upgrade_how=bool(getattr(args, "upgrade_how", False)),
+        upgrade_auto_update=getattr(args, "upgrade_auto_update", None),
         usage_action=getattr(args, "usage_action", None),
         usage_forget=bool(getattr(args, "usage_forget", False)),
         telemetry_action=getattr(args, "telemetry_action", None),
@@ -384,6 +385,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     """Parse ``argv``, dispatch to a command, and return its process exit code."""
     parser = build_parser()
     args = parser.parse_args(argv)
+    # §211, D-562: before anything is dispatched, so the command runs on the pinned aart-cli.
+    # `--version` and `--help` ended in the parser above; it is skipped for `upgrade`, `docs` and
+    # `reset`, and a bare invocation without a terminal prints help, which updates nothing.
+    if args.command or (sys.stdin.isatty() and sys.stdout.isatty()):
+        from .commands import auto_update
+
+        auto_update.run(
+            args.command,
+            sys.argv[1:] if argv is None else argv,
+            user_home=getattr(args, "user_home", None),
+        )
     if not args.command:
         return _run_bare(parser, args)
     if args.command == "docs":

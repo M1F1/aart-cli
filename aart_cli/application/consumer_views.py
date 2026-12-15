@@ -155,6 +155,7 @@ __all__ = [
     "ConsumerSession",
     "CONSUMER_SETTINGS_INVALID",
     "ConsumerSettings",
+    "AUTO_UPDATE_ROW",
     "SETTING_PURPOSE",
     "SETTING_ROWS",
     "TELEMETRY_ERRORS_ROW",
@@ -3366,8 +3367,13 @@ class ConsumerSettings:
     #: Whether telemetry sends the failures aart-cli met, as this person chose, or `None`
     #: when nobody chose: then as this build says (§215, D-509).
     telemetry_errors: bool | None = None
+    #: Whether this person lets a Registry that asks keep aart-cli at its pin, by updating it
+    #: before a command runs (§211, D-562). `False` is theirs to say and wins over the Registry.
+    auto_update_aart_cli: bool = True
 
     def __post_init__(self) -> None:
+        if not isinstance(self.auto_update_aart_cli, bool):
+            raise ValueError("consumer settings are invalid")
         if (
             not isinstance(self.default_harnesses, tuple)
             or any(not _is_harness_name(item) for item in self.default_harnesses)
@@ -3446,6 +3452,8 @@ class ConsumerSettings:
             return self.with_maintainer_mode(not self.maintainer_mode)
         if row == "author-mode":
             return replace(self, author_mode=not self.author_mode)
+        if row == AUTO_UPDATE_ROW:
+            return replace(self, auto_update_aart_cli=not self.auto_update_aart_cli)
         if row == TELEMETRY_UNMANAGED_ROW:
             return replace(self, telemetry_unmanaged=not self.sends_unmanaged_uses)
         if row == TELEMETRY_ERRORS_ROW:
@@ -3553,12 +3561,15 @@ TELEMETRY_ROW = "telemetry"
 TELEMETRY_UNMANAGED_ROW = "telemetry-unmanaged"
 #: Screen 28's row for whether telemetry sends the failures aart-cli met (§215, D-509).
 TELEMETRY_ERRORS_ROW = "telemetry-errors"
+#: Screen 28's row for whether aart-cli updates itself to a Registry's pin (§211, D-562).
+AUTO_UPDATE_ROW = "auto-update"
 
 SETTING_ROWS: tuple[str, ...] = (
     "detail-level",
     "default-scope",
     "python-installer",
     "show-updates",
+    AUTO_UPDATE_ROW,
     "maintainer-mode",
     "author-mode",
     TELEMETRY_ROW,
@@ -3632,6 +3643,9 @@ SETTING_PURPOSE: dict[str, str] = {
     "contract and this machine allow either: pip is universally present, uv is faster.",
     "show-updates": "Whether the Dashboard counts the installed artifacts a registry "
     "offers a newer version of.",
+    AUTO_UPDATE_ROW: "Whether aart-cli updates itself, before a command runs, to the version a "
+    "Registry that asks for it pins, as AART CLI Update shows. Off, it only says a newer one "
+    "is available. `AART_CLI_NO_AUTO_UPDATE=1` turns it off for one shell; CI never updates.",
     "maintainer-mode": "Whether this installation maintains a Registry as well as installing "
     "artifacts, which is what puts Upstream repositories, Candidates and Registry on the Dashboard.",
     TELEMETRY_ROW: "Whether aart-cli sends its installs, updates, removals, uses and failures to "
@@ -3716,6 +3730,7 @@ def settings_to_data(view: ConsumerSettings) -> dict[str, object]:
             else {"telemetry_unmanaged_uses": view.telemetry_unmanaged}
         ),
         **({} if view.telemetry_errors is None else {"telemetry_failures": view.telemetry_errors}),
+        "auto_update_aart_cli": view.auto_update_aart_cli,
     }
 
 
@@ -3741,6 +3756,7 @@ def settings_from_data(data: object) -> Result[ConsumerSettings]:
         "artifact_usage",
         "telemetry_unmanaged_uses",
         "telemetry_failures",
+        "auto_update_aart_cli",
     }
     unknown = sorted(set(data) - known)
     if unknown:
@@ -3809,6 +3825,9 @@ def settings_from_data(data: object) -> Result[ConsumerSettings]:
     failures = data.get("telemetry_failures")
     if failures is not None and not isinstance(failures, bool):
         return Err((_settings_invalid("stored telemetry of failures is true or false"),))
+    auto_update = data.get("auto_update_aart_cli", True)
+    if not isinstance(auto_update, bool):
+        return Err((_settings_invalid("stored automatic aart-cli updating is true or false"),))
     return Ok(
         ConsumerSettings(
             PresentationProfile(detail),
@@ -3822,6 +3841,7 @@ def settings_from_data(data: object) -> Result[ConsumerSettings]:
             None if usage is None else tuple(usage),
             unmanaged,
             failures,
+            auto_update,
         )
     )
 

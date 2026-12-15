@@ -12655,7 +12655,7 @@ installation is. With `a`, every installation on the machine is listed.
 
 # 211. A newer aart-cli that a Registry runs is announced, with how to install it
 
-Status: **ACCEPTED 2026-10-28 (D-499)**, on the owner's request during CP-47: tell the person when
+Status: **ACCEPTED 2026-10-28 (D-499), amended 2026-12-15 (D-562)**, on the owner's request during CP-47: tell the person when
 the Registry runs a newer aart-cli than the one they are using, and how to upgrade it, in the way
 their organisation actually supplies aart-cli rather than one way that does not work everywhere.
 
@@ -12702,6 +12702,31 @@ than the pin of a Registry they consume is behind what that Registry was checked
   before. `aart-cli --version` is unchanged, since a Registry's CI compares it with the pin.
 - **A defect in finding out never stops anything.** A pin or file that cannot be read is
   announced as nothing; the command or screen runs as it would have.
+- **Updating itself, when a Registry asks (amended 2026-12-15, D-562).** aart-cli never ran an
+  installer itself; for this one case it now does, on the owner's request. A Registry opts in with
+  the line `AART_CLI_AUTO_UPDATE=1` in `.aart-cli-source`: the only value it takes, any other
+  refusing the whole file like any bad line, and only the governing Registry's file counts. A
+  person turns it off for themselves with the Settings row *Update aart-cli automatically*,
+  `aart-cli upgrade --auto-update off`, or `AART_CLI_NO_AUTO_UPDATE=1`, and off wins over every
+  Registry. At the start of every invocation, the bare terminal interface included, before the
+  command is dispatched, aart-cli updates itself when the governing pin is strictly above the
+  running version (never a downgrade; build metadata is not newer) and the route is one command
+  that can run here: pip, pipx or uv from a package, wheel or Git address. It does not, for
+  `--version`, `--help`, `upgrade`, `docs` and `reset`; in CI (`CI` set); with
+  `AART_CLI_NO_AUTO_UPDATE` set; for a Git checkout or `PYTHONPATH` code; or for a route that is a
+  runner path or names no command. It says `Updating aart-cli X → Y (Registry <alias>)…` on
+  stderr, runs the route's command as an argv list without a shell (120 s), under a lock in the
+  application home that a second terminal waits on briefly and then skips, checks
+  `<python> -m aart_cli --version`, hints `run aart-cli doctor to refresh installations made by the
+  older version` without running it, and starts the same command again on the new aart-cli, with a
+  marker in the environment so a process that is still old does not try again and says so instead.
+  Any failure is one line on stderr with its reason and `aart-cli upgrade --how`; the command runs
+  on the old version with its exit code unchanged, stdout is never written, a failure is journaled
+  as any command failure is, and nothing crashes. The governing Registry's pointer and snapshot are
+  refreshed (as `consume registry sync` does, 5 s) at most once in 24 hours, only while updating is
+  on, and silently on failure. Screen `30-aart-cli-update` also says whether updating is on, which
+  Registry turned it on or why it is off (setting, environment, CI, checkout, no route), and the
+  last result.
 
 **INV-316 — The announced aart-cli is the governing pin, and only when it is newer.** For any set
 of connected Registries' pins and any running version, a newer aart-cli is announced exactly when
@@ -12712,6 +12737,19 @@ version, and the version announced is that pin.
 carries a credential.** Every accepted file yields commands whose words come from its values with
 `{version}` replaced by the pin; every file with an unknown, repeated, quoted or malformed line, an address with a password, or an
 `http(s)` address with a user name, yields no command and a reason.
+
+**INV-347 — aart-cli updates itself only when a Registry asks, the person has not said no, and the
+pin is newer; and only by the route's own argv.** For every governing pin, running version,
+installer, command, setting and environment, the update runs exactly when the command is not
+`upgrade`, `docs` or `reset`, `AART_CLI_NO_AUTO_UPDATE` and `CI` are unset, the person's setting is
+on, the governing Registry's accepted `.aart-cli-source` says `AART_CLI_AUTO_UPDATE=1`, the
+installer is pip, pipx or uv, the route is a command, the pin is strictly above the running
+version, and this process was not started by an update. What it runs is that route's argv, with no
+shell and no other word.
+
+**INV-348 — A failed update changes nothing about the command.** Whatever fails, the command runs on
+the version it was started with, its exit code is the one it would have had, stdout is not
+written, and one line on stderr says why and names `aart-cli upgrade --how`.
 
 # 212. Activity is kept in SQLite, and records which artifacts are used
 

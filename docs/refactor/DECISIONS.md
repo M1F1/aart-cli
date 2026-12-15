@@ -12386,6 +12386,9 @@ Product Specification §211, INV-316, INV-317.
   - The CLI says it after a `consume` command, on stderr. `aart-cli upgrade --how` joins
     `--wheel`/`--source-checkout` in the required group and runs nothing; `UpgradePlan` stays
     index-free. `aart-cli --version` is unchanged.
+- **Amended by D-562.** "aart-cli never runs an install itself" no longer holds for the one case
+  D-562 describes: a Registry that opts in with `AART_CLI_AUTO_UPDATE=1`. `upgrade --how` still
+  runs nothing.
 - **Evidence.** `tests/aart_cli_update_test.py` (Hypothesis for the governing pin against an
   oracle, for every accepted file and for one bad line refusing it; each route per installer),
   `tests/aart_cli_pins_e2e_test.py` (a real published snapshot; stderr on `consume list --json`
@@ -14100,3 +14103,43 @@ Date: 2026-12-11. Follow-up to commit 4b91397 and B-308.
   `--candidate SHA256`.
 - **Specification.** No amendment; it names the commands, not their arguments.
 - **Evidence.** `EveryVisibleCommandMentionTest` in `tests/source_remediation_test.py`.
+
+## D-562 — aart-cli updates itself to its Registry's pin, when the Registry asks (CP-47)
+
+Date: 2026-12-15. Amends §211 and D-499; INV-347, INV-348.
+
+- **What was asked.** The owner asked (2026-12-15) for automatic updating of aart-cli to the version
+  its Registry pins, at the start of every invocation, CLI and TUI alike. This supersedes D-499's
+  "aart-cli never runs an install itself" for this one case.
+- **Choices.**
+  - **Opt-in.** A Registry writes `AART_CLI_AUTO_UPDATE=1` in `.aart-cli-source` (the only accepted
+    value; the name is in `SOURCE_NAMES`, last, since it is no CI variable). The governing pin's
+    Registry decides. A person's off is the `auto_update_aart_cli` consumer setting (default on;
+    Settings row *Update aart-cli automatically*, `aart-cli upgrade --auto-update on|off`) or
+    `AART_CLI_NO_AUTO_UPDATE`; off wins. A settings file that cannot be read counts as off.
+  - **Pure decision.** `decide_auto_update` over pins, running aart-cli, `AutoUpdateFacts` and the
+    default alias returns a reason and, only for `READY`, the route's own argv. `UpdateStep` gained
+    `argv`, and the displayed command is `shlex.join` of it, so the two cannot differ. The refresh
+    clock is `refresh_due`; the state (`state/aart-cli-auto-update.json`: refresh moments per alias,
+    last result) round-trips through pure functions and an unreadable file is empty.
+  - **Edges.** `io/aart_cli_auto_update.py` holds the lock (the store lease, 5 s wait, so the second
+    terminal skips with one line), the installer (argv list, no shell, no terminal, its own session,
+    120 s, output discarded), the `-m aart_cli --version` check, the exec and the one-Registry
+    refresh (`sync_configured_source`, 5 s). `commands/auto_update.py` composes them from injected
+    `Edges`; `cli.main` calls it after parsing and before dispatch (so `--version`/`--help` never
+    reach it), and for the bare invocation only when the TUI would start.
+  - **Order.** Lock, re-check the version (another terminal may have finished), "Updating…" line,
+    install, check, the doctor hint, release the lock, exec with `AART_CLI_AUTO_UPDATED_TO` set. A
+    process started with the marker that is still old does not try again and says so.
+  - **Failure.** One stderr line (reason and `aart-cli upgrade --how`), the result kept, a journal
+    entry (`error` at `auto-update`, code `aart-cli-auto-update-failed`, no message), and the command
+    runs. Nothing escapes `auto_update.run`.
+  - **Refresh.** At most daily per Registry, recorded on attempt (an offline machine pays 5 s once a
+    day, not every run), only while updating is on and the route is runnable.
+  - **Screen 30** carries `aart_cli_auto_update` lines (read with the offers) even when nothing is newer.
+  - **A wheel route** is attempted; whether its address needs a sign-in is only learned by the
+    installer failing, which is then the normal failure line (B-311).
+- **Evidence.** `tests/aart_cli_auto_update_test.py` (Hypothesis decision table, parser, state),
+  `tests/aart_cli_auto_update_e2e_test.py` (a real `python -m aart_cli` with a stub `pip`: update and
+  re-exec, failure, no-op installer, loop guard, opt-outs; in process: timeout, lock held, daily
+  refresh with an injected clock, fake `pipx` and `uv`), `tests/aart_cli_auto_update_screen_test.py`.
